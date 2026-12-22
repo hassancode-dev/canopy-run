@@ -1707,15 +1707,15 @@ void main(){
   float bright=max(max(glow.r,glow.g),glow.b);
   bloom=max(glow-vec3(.69),vec3(0.0))*smoothstep(.69,.98,bright);
  }
- base+=bloom*(quality==2?.34:.22);
- base=(base-.5)*1.075+.5;
+ base+=bloom*(quality==2?.40:.27);
+ base=(base-.5)*1.105+.5;
  float luma=dot(base,vec3(.2126,.7152,.0722));
- base=mix(vec3(luma),base,1.085);
+ base=mix(vec3(luma),base,1.12);
  float highlights=smoothstep(.38,.92,luma);
  float shadowsMix=1.0-smoothstep(.08,.48,luma);
  base+=vec3(.012,.018,.022)*shadowsMix;
  base+=vec3(.026,.012,-.006)*highlights;
- float vignette=1.0-smoothstep(.23,.78,r2)*.27;
+ float vignette=1.0-smoothstep(.20,.78,r2)*.30;
  base*=vignette;
  float grain=hash12(gl_FragCoord.xy+floor(clockTime*24.0))-.5;
  base+=grain*(quality==0?.006:.009);
@@ -2576,7 +2576,7 @@ function buildVillage(){
   }
  }
 
- for(let j=-2;j<=2;j++){
+ for(let j=-3;j<=3;j++){
   market(28+j*5,34);
  }
 
@@ -2606,7 +2606,7 @@ function buildVillage(){
  register({x,z,w:2.7,d:2.7,box:true});
 
  for(let i=-1;i<=1;i++){
-  for(let z=-209;z<209;z+=39){
+  for(let z=-209;z<209;z+=29){
    let x=i*D+bendX(z)+7.7;
 
    if(Math.abs(z-Math.round(z/D)*D)>12){
@@ -3669,7 +3669,7 @@ function createTraffic(){
    let nodes=rectangle(...routes[r],!!direction);
    let route=path(nodes,2.46);
 
-   let count=r%2?3:4; // 56 vehicles across the eight paired island routes.
+   let count=r%2?4:5; // 72 vehicles across the eight paired island routes, reusing existing meshes.
 
    for(let k=0;k<count;k++){
     let s=(k/count+random()*.18)*route.length;
