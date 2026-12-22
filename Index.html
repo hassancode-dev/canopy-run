@@ -1061,19 +1061,43 @@ void main(){
  }
 
  if(grass){
-  float patches=fbm(wp.xz*.066);
-  float moisture=noise2(wp.xz*.026);
-  float fine=noise2(wp.xz*3.2);
+  // Multi-scale terrain material: broad vegetation zones, damp moss,
+  // exposed soil, slope rock and distance-faded ground grain.
+  float macro=fbm(wp.xz*.018);
+  float patches=fbm(wp.xz*.061+vec2(8.3,2.7));
+  float moisture=noise2(wp.xz*.024+vec2(17.1,4.6));
+  float mottling=noise2(wp.xz*.39);
+  float fine=noise2(wp.xz*2.8);
+  float grit=noise2(wp.xz*12.5);
 
-  base*=mix(
-   vec3(1.18,.94,.65),
-   vec3(.71,.98,.84),
-   moisture
-  );
+  float slope=1.0-clamp(N.y,0.0,1.0);
+  float dryPatch=smoothstep(.43,.76,
+   patches*.58+(1.0-moisture)*.42);
+  float soilMask=dryPatch*(1.0-smoothstep(.42,.78,slope));
+  float rockMask=smoothstep(.28,.62,
+   slope+(macro-.5)*.16);
 
-  base*=.72+patches*.49+fine*.13;
-  rough=.96;
-  ao=.91;
+  vec3 lush=base*vec3(.76,1.08,.77);
+  vec3 moss=base*vec3(.88,1.14,.82);
+  vec3 drySoil=toLinear(vec3(.43,.34,.20));
+  vec3 rockySoil=toLinear(vec3(.39,.38,.31));
+
+  vec3 ground=mix(lush,moss,
+   smoothstep(.36,.82,moisture)*.58);
+  ground=mix(ground,drySoil,soilMask*.68);
+  ground=mix(ground,rockySoil,rockMask*.78);
+
+  float broadVariation=.79+macro*.42+patches*.23;
+  float surfaceGrain=1.0+(mottling-.5)*.16+
+   (fine-.5)*.12*detail+(grit-.5)*.055*detail;
+
+  ground*=broadVariation*surfaceGrain;
+  ground*=mix(vec3(.91,.96,.82),vec3(1.08,1.02,.88),
+   smoothstep(.28,.78,moisture));
+  base=mix(base,ground,.94);
+
+  rough=clamp(.91+(grit-.5)*.055,.82,.98);
+  ao=.88+moisture*.08;
  }
 
  if(mat<.5){
