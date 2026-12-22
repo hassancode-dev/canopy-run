@@ -1086,6 +1086,8 @@ void main(){
 
  if(mat>9.5&&mat<10.5){
   float nv=max(dot(normalize(wn),V),0.0);
+  float currentNoise=fbm(wp.xz*.16+vec2(clockTime*.035,-clockTime*.021));
+  float foamNoise=noise2(wp.xz*.31+vec2(clockTime*.055,-clockTime*.034));
   vec3 reflected=vec3(.08,.19,.22);
   if(useReflection){
    vec4 rq=reflectionVP*vec4(wp,1.0);
@@ -1110,6 +1112,8 @@ void main(){
   float fresnel=.035+.965*pow(1.0-nv,5.0);
   vec3 water=mix(vec3(.012,.105,.125),reflected,clamp(.34+fresnel*.72,0.0,.96));
   water+=vec3(.008,.025,.028)*(noise2(wp.xz*.11+clockTime*.012)-.5);
+  float foam=smoothstep(.79,.91,foamNoise+currentNoise*.12);
+  water=mix(water,vec3(.58,.77,.72),foam*.17);
   frag=vec4(clamp(water,0.0,1.0),1.0);
   return;
  }
@@ -1150,17 +1154,17 @@ void main(){
   float gravel=noise2(wp.xz*12.0);
   float macro=fbm(wp.xz*.16);
   float stain=noise2(wp.xz*.037);
-
+  float aggregate=noise2(wp.xz*3.7+vec2(7.4,2.1));
+  float patching=smoothstep(.56,.82,fbm(wp.xz*.075+vec2(4.2,9.1)));
+  float wornEdge=pow(1.0-abs(N.y),1.7);
   base*=.76+macro*.26+stain*.19;
   base*=1.0+(grain-.5)*.34*detail;
   base*=1.0+(gravel-.5)*.14*detail;
-
+  base*=1.0+(aggregate-.5)*.075*detail;
+  base=mix(base,base*vec3(.78,.76,.68),patching*.13*detail);
+  base*=1.0-wornEdge*.045;
   base*=vec3(.96,.98,1.0);
-
-  rough=clamp(
-   .83+(macro-.5)*.17+
-   (grain-.5)*.09*detail,.62,.98
-  );
+  rough=clamp(.83+(macro-.5)*.17+(grain-.5)*.09*detail+patching*.035,.62,.99);
 
   if(quality>0){
    float a=noise2(wp.xz*21.0+vec2(2.0,17.0));
@@ -1220,6 +1224,11 @@ void main(){
    (1.0-smoothstep(.48,.82,slope));
   vec3 litter=toLinear(vec3(.31,.27,.16));
   ground=mix(ground,litter,litterMask*.24);
+  float mineral=noise2(terrainUV*7.4+vec2(31.0,4.8));
+  float dampEdge=smoothstep(.48,.72,moisture)*(1.0-smoothstep(.72,.91,patches));
+  vec3 mineralTint=toLinear(vec3(.53,.51,.42));
+  ground=mix(ground,mineralTint,smoothstep(.79,.94,mineral)*.13*detail);
+  ground*=1.0-dampEdge*.055;
 
   float broadVariation=.79+macro*.42+patches*.23;
   float surfaceGrain=1.0+(mottling-.5)*.16+
@@ -2975,7 +2984,7 @@ function buildJungle(){
   }
  }
 
- for(let i=0;i<1800;i++){
+ for(let i=0;i<2100;i++){
   let x=range(-486,486),z=range(-486,486);
   if(roadInfo(x,z).distance<7.8)continue;
   if(village(x,z)&&random()<.72)continue;
@@ -2983,7 +2992,7 @@ function buildJungle(){
   grassTuft(x,z,range(.72,1.38));
  }
 
- for(let i=0;i<5300;i++){
+ for(let i=0;i<5700;i++){
   let x=range(-483,483);
   let z=range(-483,483);
 
@@ -2994,7 +3003,7 @@ function buildJungle(){
  }
 
  // A small, budget-conscious layer of ground detail.
- for(let i=0;i<360;i++){
+ for(let i=0;i<410;i++){
   let x=range(-488,488),z=range(-488,488);
   if(roadInfo(x,z).distance<10.5)continue;
   if(village(x,z)&&random()>.24)continue;
@@ -4081,10 +4090,13 @@ function updatePlayer(dt){
   handbrake?4.1:8,dt
  );
 
- let grip=spec.grip*
-  (offroad?.48:1)*
+ // Surface-dependent tyre response: asphalt holds the most lateral load,
+ // loose shoulders transition progressively, and grass sheds grip.
+ let surfaceGrip=offroad?.43:gravel?.76:1.0;
+ let speedGrip=1.0-clamp(absSpeed/92,0,.18);
+ let loadTransfer=clamp(1.0-Math.abs(p.yawRate)*.11,.72,1.0);
+ let grip=spec.grip*surfaceGrip*speedGrip*loadTransfer*
   (handbrake?.24:1);
-
  p.side-=p.yawRate*p.speed*dt;
  p.side*=Math.exp(-grip*dt);
  p.side=clamp(p.side,-14,14);
@@ -4121,8 +4133,8 @@ function updatePlayer(dt){
  let pitchTarget=
   floor.pitch+clamp(-force*.0032,-.05,.05);
 
- let rollTarget=
-  floor.roll+clamp(p.yawRate*p.speed*.004,-.085,.085);
+ let lateralLoad=clamp(p.yawRate*p.speed*.0058,-.115,.115);
+ let rollTarget=floor.roll+lateralLoad;
 
  p.pitch=smooth(p.pitch,pitchTarget,10,dt);
  p.roll=smooth(p.roll,rollTarget,9,dt);
