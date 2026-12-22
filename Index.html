@@ -2127,7 +2127,8 @@ function buildTerrain(){
     range(-.018,.018);
 
    let color=village(x,z)?
-    0x718e46:0x4d793c;
+    pick([0x78805a,0x887c58,0x68794f]):
+    pick([0x536c43,0x68764a,0x77724c,0x52634a,0x7b8052,0x5d7650]);
 
    g.quad(
     point(x,z),
@@ -2703,8 +2704,8 @@ function jungleTree(x,z,size){
   0x2c6c3c,0x447c38,0x275f3c
  ]);
 
- // A compact binary fractal canopy: one trunk, two primary limbs,
- // and four terminal limbs. Fixed depth keeps forest cost predictable.
+ // Layered fractal canopy: four primary limbs split into eight
+ // secondary crowns. Broad leaf fans overlap to create a fuller silhouette.
  let trunkBase=[x,y-.2,z];
  let trunkTop=[x+range(-.06,.06)*size,y+h*.62,z+range(-.06,.06)*size];
 
@@ -2734,11 +2735,11 @@ function jungleTree(x,z,size){
   }
 
   // Four tapered triangular leaf fans form each terminal crown cluster.
-  let crownRadius=size*.105;
+  let crownRadius=size*.14;
   let crownTop=add(end,[0,crownRadius*.48,0]);
 
-  for(let leaf=0;leaf<4;leaf++){
-   let a=azimuth+leaf/4*TAU;
+  for(let leaf=0;leaf<5;leaf++){
+   let a=azimuth+leaf/5*TAU;
    let side=[-sin(a),0,cos(a)];
    let forward=[cos(a),.18,sin(a)];
    let center=add(end,mul(forward,crownRadius*.22));
@@ -2761,8 +2762,16 @@ function jungleTree(x,z,size){
  let branchLength=size*.39;
  let branchRadius=size*.018;
 
- growBranch(branchStart,0,branchLength,branchRadius,1);
- growBranch(branchStart,PI,branchLength,branchRadius,1);
+ for(let limb=0;limb<4;limb++){
+  growBranch(branchStart,limb*PI*.5+range(-.16,.16),branchLength*range(.94,1.08),branchRadius,1);
+ }
+ // Buttress roots flare into the forest floor and anchor the trunk visually.
+ for(let root=0;root<4;root++){
+  let a=root*PI*.5+range(-.12,.12);
+  let start=[x+cos(a)*size*.035,y-.08,z+sin(a)*size*.035];
+  let end=[x+cos(a)*size*.19,y+.08,z+sin(a)*size*.19];
+  g.beam(start,end,size*.021,tint(bark,.9),4,0);
+ }
 
  register({x,z,radius:size*.039});
 }
@@ -2853,7 +2862,7 @@ function flowerPatch(x,z,size){
 }
 
 function buildJungle(){
- for(let i=0;i<3100;i++){
+ for(let i=0;i<4300;i++){
   let x=range(-498,498);
   let z=range(-498,498);
 
@@ -2878,7 +2887,7 @@ function buildJungle(){
    if(blocked)continue;
   }
 
-  if(city||random()<.32){
+  if(city||random()<.42){
    palm(x,z,range(5.5,10.8));
   }else{
    jungleTree(x,z,range(6.5,15.8));
@@ -2908,7 +2917,7 @@ function buildJungle(){
   }
  }
 
- for(let i=0;i<3400;i++){
+ for(let i=0;i<4700;i++){
   let x=range(-483,483);
   let z=range(-483,483);
 
@@ -2919,7 +2928,7 @@ function buildJungle(){
  }
 
  // A small, budget-conscious layer of ground detail.
- for(let i=0;i<220;i++){
+ for(let i=0;i<360;i++){
   let x=range(-488,488),z=range(-488,488);
   if(roadInfo(x,z).distance<10.5)continue;
   if(village(x,z)&&random()>.24)continue;
@@ -2930,7 +2939,7 @@ function buildJungle(){
   if(!blocked)shrub(x,z,range(1.1,2.25));
  }
 
- for(let i=0;i<95;i++){
+ for(let i=0;i<145;i++){
   let x=range(-488,488),z=range(-488,488);
   if(roadInfo(x,z).distance<12)continue;
   if(village(x,z)&&random()>.16)continue;
@@ -2941,7 +2950,7 @@ function buildJungle(){
   if(!blocked)boulder(x,z,range(1.4,4.1));
  }
 
- for(let i=0;i<100;i++){
+ for(let i=0;i<150;i++){
   let x=range(-488,488),z=range(-488,488);
   if(roadInfo(x,z).distance<9)continue;
   if(village(x,z)&&random()>.38)continue;
