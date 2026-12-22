@@ -919,7 +919,7 @@ void main(){
   float dz=(terrainHeight(pos.xz+vec2(0.0,e))-
             terrainHeight(pos.xz-vec2(0.0,e)))/(2.0*e);
   localPos.y+=h;
-  localNormal=normalize(vec3(-dx,1.0,-dz));
+  localNormal=normalize(normal+vec3(-dx,0.0,-dz));
  }
 
  vec4 p=model*vec4(localPos,1.0);
