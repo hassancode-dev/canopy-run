@@ -1325,8 +1325,14 @@ void main(){
  }
 
  if(leaf){
-  c+=base*vec3(.93,1.0,.58)*
-   max(dot(-N,L),0.0)*.46*visibility;
+  float backLight=max(dot(-N,L),0.0);
+  c+=base*vec3(.93,1.0,.58)*backLight*.46*visibility;
+  // Thin leaf surfaces transmit warm light instead of behaving as opaque rock.
+  float thickness=.58+noise2(wp.xy*3.7+wp.zy*2.1)*.42;
+  float wrapLight=pow(max(dot(-L,V),0.0),2.0);
+  float transmission=backLight*.42+wrapLight*.16;
+  c+=base*vec3(1.0,.68,.34)*
+   transmission*thickness*mix(.72,1.0,visibility);
  }
 
  float heightFactor=exp(-max(wp.y,0.0)*.011);
