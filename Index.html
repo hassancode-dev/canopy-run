@@ -2426,50 +2426,74 @@ function palm(x,z,size){
 function jungleTree(x,z,size){
  let g=group(x,z);
  let y=height(x,z);
-
  let h=size*.62;
 
- g.cylinder(
-  x,y-.2,z,size*.037,size*.019,
-  h,0x68503a,5
- );
-
- let base=pick([
+ let bark=pick([0x68503a,0x76563a,0x594735,0x806044]);
+ let foliage=pick([
   0x265f37,0x34713e,0x3c8044,
   0x2c6c3c,0x447c38,0x275f3c
  ]);
 
- for(let layer=0;layer<2;layer++){
-  let r=size*(layer?.29:.4);
-  let yy=y+h+layer*size*.23;
-  let N=7;
+ // A compact binary fractal canopy: one trunk, two primary limbs,
+ // and four terminal limbs. Fixed depth keeps forest cost predictable.
+ let trunkBase=[x,y-.2,z];
+ let trunkTop=[x+range(-.06,.06)*size,y+h*.62,z+range(-.06,.06)*size];
 
-  let cx=x+range(-.13,.13)*r;
-  let cz=z+range(-.13,.13)*r;
+ g.beam(
+  trunkBase,trunkTop,
+  size*.035,bark,5,0
+ );
 
-  let top=[cx,yy+r*1.02,cz];
-  let bottom=[cx,yy-r*.49,cz];
+ function growBranch(start,azimuth,length,radius,depth){
+  let direction=unit([
+   cos(azimuth)*.66,
+   .75,
+   sin(azimuth)*.66
+  ]);
+  let end=add(start,mul(direction,length));
 
-  let points=[];
+  g.beam(start,end,radius,bark,3,0);
 
-  for(let i=0;i<N;i++){
-   let a=i/N*TAU;
-
-   points.push([
-    cx+cos(a)*r*range(.83,1.17),
-    yy+range(-.16,.16)*r,
-    cz+sin(a)*r*range(.83,1.17)
-   ]);
+  if(depth>0){
+   growBranch(
+    end,azimuth-.88,length*.67,radius*.62,depth-1
+   );
+   growBranch(
+    end,azimuth+.88,length*.67,radius*.62,depth-1
+   );
+   return;
   }
 
-  for(let i=0;i<N;i++){
-   let a=points[i];
-   let b=points[(i+1)%N];
+  // Four tapered triangular leaf fans form each terminal crown cluster.
+  let crownRadius=size*.105;
+  let crownTop=add(end,[0,crownRadius*.48,0]);
 
-   g.tri(top,a,b,tint(base,range(.98,1.23)),5);
-   g.tri(bottom,b,a,tint(base,range(.65,.91)),5);
+  for(let leaf=0;leaf<4;leaf++){
+   let a=azimuth+leaf/4*TAU;
+   let side=[-sin(a),0,cos(a)];
+   let forward=[cos(a),.18,sin(a)];
+   let center=add(end,mul(forward,crownRadius*.22));
+   let tip=add(end,mul(forward,crownRadius));
+   let left=add(center,mul(side,crownRadius*.34));
+   let right=add(center,mul(side,-crownRadius*.34));
+
+   g.tri(
+    crownTop,left,tip,
+    tint(foliage,range(.94,1.16)),5
+   );
+   g.tri(
+    crownTop,tip,right,
+    tint(foliage,range(.88,1.12)),5
+   );
   }
  }
+
+ let branchStart=add(trunkBase,mul(sub(trunkTop,trunkBase),.62));
+ let branchLength=size*.39;
+ let branchRadius=size*.018;
+
+ growBranch(branchStart,0,branchLength,branchRadius,1);
+ growBranch(branchStart,PI,branchLength,branchRadius,1);
 
  register({x,z,radius:size*.039});
 }
