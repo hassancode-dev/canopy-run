@@ -2576,8 +2576,8 @@ function buildVillage(){
   }
  }
 
- for(let j=-1;j<=1;j++){
-  market(28+j*6,34);
+ for(let j=-2;j<=2;j++){
+  market(28+j*5,34);
  }
 
  // Central village clock tower
@@ -3669,7 +3669,7 @@ function createTraffic(){
    let nodes=rectangle(...routes[r],!!direction);
    let route=path(nodes,2.46);
 
-   let count=r%2?2:3;
+   let count=r%2?3:4; // 56 vehicles across the eight paired island routes.
 
    for(let k=0;k<count;k++){
     let s=(k/count+random()*.18)*route.length;
