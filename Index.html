@@ -2106,32 +2106,28 @@ function riverWaterY(x,z){
  return height(x,z)+.34+(channel-drop)*(1-roadBlend);
 }
 
-function bendX(z){
-  let t=z/D;
-  let envelope=sin(PI*t)**2;
-  return envelope*(
-   39*(.58*cos(t*1.45+.4)+
-       .27*sin(t*2.3+1.2)+
-       .15*sin(t*3.7-.5))
-  );
+function bendX(z,index=0){
+ let t=z/D;
+ let envelope=Math.sin(PI*t)**2;
+ let broad=31*(.58*cos(t*1.31+.4)+.27*sin(t*2.17+1.2)+.15*sin(t*3.31-.5));
+ let local=11*sin(t*1.83+index*1.37)+6.5*sin(t*3.07-index*.91);
+ return envelope*(broad+local);
 }
 
-function bendZ(x){
-  let t=x/D;
-  let envelope=sin(PI*t)**2;
-  return envelope*(
-   34*(.55*sin(t*1.32+1.1)+
-       .27*cos(t*2.05-.6)+
-       .18*sin(t*3.25+.8))
-  );
+function bendZ(x,index=0){
+ let t=x/D;
+ let envelope=Math.sin(PI*t)**2;
+ let broad=27*(.55*sin(t*1.22+1.1)+.27*cos(t*1.91-.6)+.18*sin(t*3.08+.8));
+ let local=9.5*sin(t*1.71+index*1.19)+5.5*cos(t*2.83-index*.77);
+ return envelope*(broad+local);
 }
 
 function vertical(i,z){
-  return {x:i*D+bendX(z),z};
+ return {x:i*D+bendX(z,i),z};
 }
 
 function horizontal(j,x){
-  return {x,z:j*D+bendZ(x)};
+ return {x,z:j*D+bendZ(x,j)};
 }
 
 function mountainRoadX(z){
@@ -2141,7 +2137,8 @@ function mountainRoadX(z){
 function roadInfo(x,z){
  let i=clamp(Math.round((x-bendX(z))/D),-3,3);
  let j=clamp(Math.round((z-bendZ(x))/D),-3,3);
- let dx=x-i*D-bendX(z),dz=z-j*D-bendZ(x);
+ let dx=x-(i*D+bendX(z,i));
+ let dz=z-(j*D+bendZ(x,j));
  let a=Math.abs(z)<=LIMIT+6?Math.abs(dx):1e5;
  let b=Math.abs(x)<=LIMIT+6?Math.abs(dz):1e5;
  let mountain=Math.abs(z)<=LIMIT-8?Math.abs(x-mountainRoadX(z))*.985:1e5;
@@ -2176,21 +2173,49 @@ function point(x,z,y=0){
 // LANDSCAPE
 // ============================================================
 
+function terrainHash(x,z){
+ let n=Math.sin(x*127.1+z*311.7+74.7)*43758.5453;
+ return n-Math.floor(n);
+}
+
+function terrainNoise(x,z,scale){
+ x*=scale;z*=scale;
+ let ix=Math.floor(x),iz=Math.floor(z);
+ let fx=x-ix,fz=z-iz;
+ fx=fx*fx*(3-2*fx);fz=fz*fz*(3-2*fz);
+ let a=terrainHash(ix,iz),b=terrainHash(ix+1,iz);
+ let c=terrainHash(ix,iz+1),d=terrainHash(ix+1,iz+1);
+ return mix(mix(a,b,fx),mix(c,d,fx),fz);
+}
+
+function mixColor(a,b,t){
+ let ar=(a>>16)&255,ag=(a>>8)&255,ab=a&255;
+ let br=(b>>16)&255,bg=(b>>8)&255,bb=b&255;
+ let r=Math.round(mix(ar,br,t)),g=Math.round(mix(ag,bg,t)),bl=Math.round(mix(ab,bb,t));
+ return (r<<16)|(g<<8)|bl;
+}
+
 function buildTerrain(){
  let step=6;
+ const forestFloor=0x4c5940,olive=0x68704a,moss=0x59694a;
+ const dryEarth=0x817457,rock=0x77786b;
 
  for(let x=-504;x<504;x+=step){
   for(let z=-504;z<504;z+=step){
    let g=group(x,z);
-
-   let variation=
-    .96+sin(x*.04+z*.028)*.055+
-    range(-.018,.018);
-
-   let color=village(x,z)?
-    pick([0x827b5d,0x938268,0x6f7956,0x81715a]):
-    pick([0x536344,0x6b7047,0x786f4b,0x4e5d45,0x8b805c,0x59634b,0x6d5f43]);
-
+   let broad=terrainNoise(x+91,z-47,.007);
+   let detail=terrainNoise(x-17,z+63,.031);
+   let moisture=terrainNoise(x+203,z+119,.014);
+   let elevation=height(x,z);
+   let color=mixColor(forestFloor,olive,clamp(broad*.9+.08,0,1));
+   color=mixColor(color,moss,clamp((moisture-.54)*1.35,0,.34));
+   color=mixColor(color,dryEarth,clamp((detail-.67)*1.7,0,.38));
+   color=mixColor(color,rock,clamp((elevation-22)/45,0,.48));
+   if(village(x,z)){
+    color=mixColor(0x827b65,0x99886c,clamp(detail*.62,0,.55));
+    color=mixColor(color,0x657052,clamp((moisture-.62)*.5,0,.15));
+   }
+   let variation=.94+detail*.105+Math.sin(x*.017+z*.021)*.018;
    g.quad(
     point(x,z),
     point(x,z+step),
@@ -2629,7 +2654,7 @@ function buildVillage(){
  for(let c of villageCenters){
   let x=c.x,z=c.z;
   for(let offset of [-54,-27,27,54]){
-   let hx=x+offset,roadZ=z+bendZ(hx);
+   let hx=x+offset,roadZ=z+bendZ(hx,Math.round(z/D));
    for(let side of [-1,1]){
     let hz=roadZ+side*18;
     if(roadInfo(hx,hz).distance<13)continue;
@@ -2936,6 +2961,13 @@ function buildJungle(){
   if(roadInfo(x,z).distance<8.6)continue;
 
   let city=village(x,z);
+  let forestDensity=terrainNoise(x+137,z-59,.010);
+  let canopyNoise=terrainNoise(x-71,z+211,.027);
+
+  // Forests grow in broad connected stands, with natural clearings
+  // instead of an even scatter of isolated trees.
+  if(!city&&forestDensity<.34)continue;
+  if(!city&&forestDensity>.76&&canopyNoise<.38)continue;
 
   if(city){
    if(random()>.28)continue;
@@ -2954,7 +2986,7 @@ function buildJungle(){
    if(blocked)continue;
   }
 
-  if(city||random()<.48){
+  if(city||(height(x,z)<8&&canopyNoise>.48)){
    palm(x,z,range(5.5,10.8));
   }else{
    jungleTree(x,z,range(6.5,15.8));
@@ -2965,7 +2997,7 @@ function buildJungle(){
  for(let i=-3;i<=3;i++){
   for(let t=-418;t<418;t+=18){
    for(let side of [-1,1]){
-    let x=i*D+bendX(t)+side*10.7;
+    let x=i*D+bendX(t,i)+side*10.7;
     let z=t+range(-3,3);
 
     if(roadInfo(x,z).distance<8.7)continue;
