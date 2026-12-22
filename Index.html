@@ -595,13 +595,17 @@ const canvas=$("world");
 const hud=$("hud");
 const ui=hud.getContext("2d");
 
+const mobileDevice=
+ matchMedia("(pointer:coarse)").matches&&
+ Math.min(innerWidth,innerHeight)<=900;
+
 const gl=canvas.getContext("webgl2",{
  alpha:false,
- antialias:true,
+ antialias:!mobileDevice,
  powerPreference:"high-performance"
 });
 
-let W,H,quality=1,drawDistance=320;
+let W,H,quality=mobileDevice?0:1,drawDistance=320;
 let shadows=true,lighting=0;
 let time=0,cameraMode=0;
 let diagnostics=false;
@@ -624,7 +628,7 @@ function resize(){
  W=innerWidth;
  H=innerHeight;
 
- let scale=[.75,.9,1][quality];
+ let scale=[.65,.9,1][quality];
  let budget=[1280*720,1920*1080,2560*1440][quality];
 
  let ratio=Math.min(
@@ -1359,6 +1363,9 @@ function setupRenderer(){
  gl.enable(gl.DEPTH_TEST);
  gl.depthFunc(gl.LEQUAL);
  gl.disable(gl.CULL_FACE);
+
+ $("quality").value=String(quality);
+ $("shadowSetting").value=shadows?"1":"0";
 
  resize();
  buildShadowBuffer();
