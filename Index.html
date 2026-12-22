@@ -2491,6 +2491,10 @@ function makeCar(color,type=0,npc=false){
  }
  smoothSections.push(sections.at(-1));
 
+ // Shared subdivision count: used by both ring generation and
+ // the body material assignment below.
+ const edgeSteps=2;
+
  // Round the body cross-section by smoothly subdividing its
  // existing control points instead of changing its silhouette.
  function ring(s){
@@ -2513,7 +2517,6 @@ function makeCar(color,type=0,npc=false){
   ];
 
   const points=[];
-  const edgeSteps=2;
 
   for(let i=0;i<controls.length;i++){
    let p0=controls[(i-1+controls.length)%controls.length];
