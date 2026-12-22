@@ -1607,57 +1607,74 @@ function nearby(x,z){
 }
 
 function height(x,z){
- let base=
-  3.1*sin(x*.013)+
-  3.8*cos(z*.011)+
-  2.2*sin(x*.016+z*.012)+
-  1.2*cos(x*.023-z*.017);
+  let base=
+   3.1*sin(x*.013)+
+   3.8*cos(z*.011)+
+   2.2*sin(x*.016+z*.012)+
+   1.2*cos(x*.023-z*.017);
 
- // Fade the raised island ridge out beside the road network.
- let roadDistance=roadInfo(x,z).distance;
- let roadFade=clamp((roadDistance-7.2)/23,0,1);
- roadFade=roadFade*roadFade*(3-2*roadFade);
+  // Broad overlapping landforms create less uniform island terrain.
+  let mainMass=11.8*Math.exp(
+   -(((x-267)**2)/28500+((z+280)**2)/39000)
+  );
+  let northRidge=5.2*Math.exp(
+   -(((x-205)**2)/19000+((z+365)**2)/12500)
+  );
+  let eastRidge=4.1*Math.exp(
+   -(((x-350)**2)/15000+((z+220)**2)/26000)
+  );
+  let ridgeShape=
+   .78+.22*cos((x-z)*.018+sin(z*.012)*.8);
 
- let islandHill=9.5*Math.exp(
-  -((x-267)**2+(z+280)**2)/30000
- );
+  // Ease all raised landforms away from existing road corridors.
+  let roadDistance=roadInfo(x,z).distance;
+  let roadFade=clamp((roadDistance-7.2)/25,0,1);
+  roadFade=roadFade*roadFade*(3-2*roadFade);
 
- return base+islandHill*roadFade;
+  let mountainMass=(mainMass+northRidge+eastRidge)*ridgeShape;
+
+  return base+mountainMass*roadFade;
 }
 
 function bendX(z){
- let t=z/D;
- return 16*sin(PI*t)**2*cos(t*2.21+.4);
+  let t=z/D;
+  let envelope=sin(PI*t)**2;
+  return envelope*(
+   22*(.68*cos(t*1.45+.4)+.32*sin(t*2.3+1.2))
+  );
 }
 
 function bendZ(x){
- let t=x/D;
- return 16*sin(PI*t)**2*sin(t*1.84+1.1);
+  let t=x/D;
+  let envelope=sin(PI*t)**2;
+  return envelope*(
+   20*(.7*sin(t*1.32+1.1)+.3*cos(t*2.05-.6))
+  );
 }
 
 function vertical(i,z){
- return {x:i*D+bendX(z),z};
+  return {x:i*D+bendX(z),z};
 }
 
 function horizontal(j,x){
- return {x,z:j*D+bendZ(x)};
+  return {x,z:j*D+bendZ(x)};
 }
 
 function roadInfo(x,z){
- let i=clamp(Math.round((x-bendX(z))/D),-3,3);
- let j=clamp(Math.round((z-bendZ(x))/D),-3,3);
+  let i=clamp(Math.round((x-bendX(z))/D),-3,3);
+  let j=clamp(Math.round((z-bendZ(x))/D),-3,3);
 
- let dx=x-i*D-bendX(z);
- let dz=z-j*D-bendZ(x);
+  let dx=x-i*D-bendX(z);
+  let dz=z-j*D-bendZ(x);
 
- let a=Math.abs(z)<=LIMIT+6?Math.abs(dx):1e5;
- let b=Math.abs(x)<=LIMIT+6?Math.abs(dz):1e5;
+  let a=Math.abs(z)<=LIMIT+6?Math.abs(dx):1e5;
+  let b=Math.abs(x)<=LIMIT+6?Math.abs(dz):1e5;
 
- return {
-  distance:Math.min(a,b),
-  vertical:a<b,
-  i,j,dx,dz
- };
+  return {
+   distance:Math.min(a,b),
+   vertical:a<b,
+   i,j,dx,dz
+  };
 }
 
 function ground(x,z){
