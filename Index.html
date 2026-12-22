@@ -885,8 +885,44 @@ out vec3 wn;
 out vec3 col;
 flat out float mat;
 
+// Lightweight procedural height field for terrain-only vertex displacement.
+float terrainHash(vec2 p){
+ vec3 q=fract(vec3(p.xyx)*.1031);
+ q+=dot(q,q.yzx+33.33);
+ return fract((q.x+q.y)*q.z);
+}
+float terrainNoise(vec2 p){
+ vec2 i=floor(p);
+ vec2 f=fract(p);
+ f=f*f*(3.0-2.0*f);
+ return mix(
+  mix(terrainHash(i),terrainHash(i+vec2(1.0,0.0)),f.x),
+  mix(terrainHash(i+vec2(0.0,1.0)),terrainHash(i+vec2(1.0,1.0)),f.x),
+  f.y
+ );
+}
+float terrainHeight(vec2 p){
+ return (terrainNoise(p*.075)-.5)*.34;
+}
+
 void main(){
- vec4 p=model*vec4(pos,1.0);
+ vec3 localPos=pos;
+ vec3 localNormal=normal;
+
+ // Material 7 is the existing grass/terrain surface. Roads and all
+ // other meshes retain their original positions and normals.
+ if(material>6.5&&material<7.5){
+  float h=terrainHeight(pos.xz);
+  float e=1.5;
+  float dx=(terrainHeight(pos.xz+vec2(e,0.0))-
+            terrainHeight(pos.xz-vec2(e,0.0)))/(2.0*e);
+  float dz=(terrainHeight(pos.xz+vec2(0.0,e))-
+            terrainHeight(pos.xz-vec2(0.0,e)))/(2.0*e);
+  localPos.y+=h;
+  localNormal=normalize(normal+vec3(-dx,0.0,-dz));
+ }
+
+ vec4 p=model*vec4(localPos,1.0);
 
  if(material>4.5&&material<5.5){
   p.x+=sin(clockTime*1.3+p.z*.48+p.y*.82)*.068;
@@ -894,7 +930,7 @@ void main(){
  }
 
  wp=p.xyz;
- wn=mat3(model)*normal;
+ wn=mat3(model)*localNormal;
  col=color;
  mat=material;
 
@@ -1256,8 +1292,34 @@ uniform mat4 model;
 uniform mat4 vp;
 uniform float clockTime;
 
+float terrainHash(vec2 p){
+ vec3 q=fract(vec3(p.xyx)*.1031);
+ q+=dot(q,q.yzx+33.33);
+ return fract((q.x+q.y)*q.z);
+}
+float terrainNoise(vec2 p){
+ vec2 i=floor(p);
+ vec2 f=fract(p);
+ f=f*f*(3.0-2.0*f);
+ return mix(
+  mix(terrainHash(i),terrainHash(i+vec2(1.0,0.0)),f.x),
+  mix(terrainHash(i+vec2(0.0,1.0)),terrainHash(i+vec2(1.0,1.0)),f.x),
+  f.y
+ );
+}
+float terrainHeight(vec2 p){
+ return (terrainNoise(p*.075)-.5)*.34;
+}
+
 void main(){
- vec4 p=model*vec4(pos,1.0);
+ vec3 localPos=pos;
+
+ // Keep terrain silhouettes and their cast shadows in exact agreement.
+ if(material>6.5&&material<7.5){
+  localPos.y+=terrainHeight(pos.xz);
+ }
+
+ vec4 p=model*vec4(localPos,1.0);
 
  if(material>4.5&&material<5.5){
   p.x+=sin(clockTime*1.3+p.z*.48+p.y*.82)*.068;
@@ -1607,57 +1669,74 @@ function nearby(x,z){
 }
 
 function height(x,z){
- let base=
-  3.1*sin(x*.013)+
-  3.8*cos(z*.011)+
-  2.2*sin(x*.016+z*.012)+
-  1.2*cos(x*.023-z*.017);
+  let base=
+   3.1*sin(x*.013)+
+   3.8*cos(z*.011)+
+   2.2*sin(x*.016+z*.012)+
+   1.2*cos(x*.023-z*.017);
 
- // Fade the raised island ridge out beside the road network.
- let roadDistance=roadInfo(x,z).distance;
- let roadFade=clamp((roadDistance-7.2)/23,0,1);
- roadFade=roadFade*roadFade*(3-2*roadFade);
+  // Broad overlapping landforms create less uniform island terrain.
+  let mainMass=11.8*Math.exp(
+   -(((x-267)**2)/28500+((z+280)**2)/39000)
+  );
+  let northRidge=5.2*Math.exp(
+   -(((x-205)**2)/19000+((z+365)**2)/12500)
+  );
+  let eastRidge=4.1*Math.exp(
+   -(((x-350)**2)/15000+((z+220)**2)/26000)
+  );
+  let ridgeShape=
+   .78+.22*cos((x-z)*.018+sin(z*.012)*.8);
 
- let islandHill=9.5*Math.exp(
-  -((x-267)**2+(z+280)**2)/30000
- );
+  // Ease all raised landforms away from existing road corridors.
+  let roadDistance=roadInfo(x,z).distance;
+  let roadFade=clamp((roadDistance-7.2)/25,0,1);
+  roadFade=roadFade*roadFade*(3-2*roadFade);
 
- return base+islandHill*roadFade;
+  let mountainMass=(mainMass+northRidge+eastRidge)*ridgeShape;
+
+  return base+mountainMass*roadFade;
 }
 
 function bendX(z){
- let t=z/D;
- return 16*sin(PI*t)**2*cos(t*2.21+.4);
+  let t=z/D;
+  let envelope=sin(PI*t)**2;
+  return envelope*(
+   22*(.68*cos(t*1.45+.4)+.32*sin(t*2.3+1.2))
+  );
 }
 
 function bendZ(x){
- let t=x/D;
- return 16*sin(PI*t)**2*sin(t*1.84+1.1);
+  let t=x/D;
+  let envelope=sin(PI*t)**2;
+  return envelope*(
+   20*(.7*sin(t*1.32+1.1)+.3*cos(t*2.05-.6))
+  );
 }
 
 function vertical(i,z){
- return {x:i*D+bendX(z),z};
+  return {x:i*D+bendX(z),z};
 }
 
 function horizontal(j,x){
- return {x,z:j*D+bendZ(x)};
+  return {x,z:j*D+bendZ(x)};
 }
 
 function roadInfo(x,z){
- let i=clamp(Math.round((x-bendX(z))/D),-3,3);
- let j=clamp(Math.round((z-bendZ(x))/D),-3,3);
+  let i=clamp(Math.round((x-bendX(z))/D),-3,3);
+  let j=clamp(Math.round((z-bendZ(x))/D),-3,3);
 
- let dx=x-i*D-bendX(z);
- let dz=z-j*D-bendZ(x);
+  let dx=x-i*D-bendX(z);
+  let dz=z-j*D-bendZ(x);
 
- let a=Math.abs(z)<=LIMIT+6?Math.abs(dx):1e5;
- let b=Math.abs(x)<=LIMIT+6?Math.abs(dz):1e5;
+  let a=Math.abs(z)<=LIMIT+6?Math.abs(dx):1e5;
+  let b=Math.abs(x)<=LIMIT+6?Math.abs(dz):1e5;
 
- return {
-  distance:Math.min(a,b),
-  vertical:a<b,
-  i,j,dx,dz
- };
+  return {
+   distance:Math.min(a,b),
+   vertical:a<b,
+   i,j,dx,dz
+  };
 }
 
 function ground(x,z){
