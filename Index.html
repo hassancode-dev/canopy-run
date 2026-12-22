@@ -1225,6 +1225,16 @@ void main(){
  if(paint){
   metal=.56;
   rough=.235;
+  // View-grazing edges receive sparse worn clearcoat and fine scratches.
+  float edgeFactor=pow(1.0-max(dot(N,V),0.0),5.0);
+  float wearNoise=noise2(wp.xy*37.0+wp.zy*19.0);
+  float scratchNoise=noise2(wp.xz*91.0+vec2(4.1,13.7));
+  float chipped=smoothstep(.68,.88,wearNoise+edgeFactor*.28);
+  float scratches=smoothstep(.77,.94,scratchNoise)*edgeFactor;
+  vec3 exposed=toLinear(vec3(.43,.40,.34));
+  base=mix(base,exposed,chipped*edgeFactor*.32);
+  base*=1.0-scratches*.14;
+  rough=clamp(rough+chipped*.28+scratches*.2,.22,.72);
  }
 
  if(glass){
