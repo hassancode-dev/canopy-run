@@ -2961,6 +2961,13 @@ function buildJungle(){
   if(roadInfo(x,z).distance<8.6)continue;
 
   let city=village(x,z);
+  let forestDensity=terrainNoise(x+137,z-59,.010);
+  let canopyNoise=terrainNoise(x-71,z+211,.027);
+
+  // Forests grow in broad connected stands, with natural clearings
+  // instead of an even scatter of isolated trees.
+  if(!city&&forestDensity<.34)continue;
+  if(!city&&forestDensity>.76&&canopyNoise<.38)continue;
 
   if(city){
    if(random()>.28)continue;
@@ -2979,7 +2986,7 @@ function buildJungle(){
    if(blocked)continue;
   }
 
-  if(city||random()<.48){
+  if(city||(height(x,z)<8&&canopyNoise>.48)){
    palm(x,z,range(5.5,10.8));
   }else{
    jungleTree(x,z,range(6.5,15.8));
