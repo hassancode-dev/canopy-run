@@ -1067,10 +1067,20 @@ void main(){
   if(useReflection){
    vec4 rq=reflectionVP*vec4(wp,1.0);
    vec2 ruv=rq.xy/max(rq.w,.0001)*.5+.5;
-   float ripple=fbm(wp.xz*.035+vec2(clockTime*.018,-clockTime*.012));
-   vec2 warp=(vec2(noise2(wp.xz*.075+clockTime*.021),
-    noise2(wp.xz*.075+vec2(9.0,-clockTime*.018)))-.5)*.012;
-   ruv+=warp*(.35+ripple);
+   // Animated flow-map field: two offset noise channels form a
+   // coherent directional current, with smaller ripples layered on top.
+   vec2 flowUV=wp.xz*.035+vec2(clockTime*.018,-clockTime*.012);
+   vec2 flow=vec2(
+    fbm(flowUV+vec2(0.0,3.7)),
+    fbm(flowUV+vec2(5.2,0.0))
+   )-.5;
+   float ripple=fbm(flowUV*1.7+flow*1.8);
+   vec2 microFlow=vec2(
+    noise2(wp.xz*.075+clockTime*.021),
+    noise2(wp.xz*.075+vec2(9.0,-clockTime*.018))
+   )-.5;
+   vec2 warp=(flow*.018+microFlow*.006)*(.35+ripple);
+   ruv+=warp;
    if(ruv.x>=0.0&&ruv.x<=1.0&&ruv.y>=0.0&&ruv.y<=1.0)
     reflected=texture(reflectionMap,ruv).rgb;
   }
