@@ -1099,6 +1099,19 @@ void main(){
 
  float detail=1.0-smoothstep(15.0,75.0,d);
 
+ // Low-cost world-space ambient occlusion approximation. Multi-scale
+ // neighborhood variation darkens creases and dense ground patches.
+ float aoLarge=fbm(wp.xz*.11+vec2(3.7,8.1));
+ float aoSmall=fbm(wp.xz*.31+vec2(11.2,2.4));
+ float cavity=abs(aoLarge-aoSmall);
+ float contact=exp(-max(wp.y,0.0)*.012);
+ float slopeOcclusion=1.0-clamp(N.y,0.0,1.0);
+ float proceduralAO=clamp(
+  1.0-cavity*.22*contact-slopeOcclusion*.075,
+  .68,1.0
+ );
+ ao*=proceduralAO;
+
  if(road){
   float grain=noise2(wp.xz*48.0);
   float gravel=noise2(wp.xz*12.0);
