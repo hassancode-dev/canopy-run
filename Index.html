@@ -1607,15 +1607,22 @@ function nearby(x,z){
 }
 
 function height(x,z){
- return (
+ let base=
   3.1*sin(x*.013)+
   3.8*cos(z*.011)+
   2.2*sin(x*.016+z*.012)+
-  1.2*cos(x*.023-z*.017)+
-  9.5*Math.exp(
-   -((x-267)**2+(z+280)**2)/30000
-  )
+  1.2*cos(x*.023-z*.017);
+
+ // Fade the raised island ridge out beside the road network.
+ let roadDistance=roadInfo(x,z).distance;
+ let roadFade=clamp((roadDistance-7.2)/23,0,1);
+ roadFade=roadFade*roadFade*(3-2*roadFade);
+
+ let islandHill=9.5*Math.exp(
+  -((x-267)**2+(z+280)**2)/30000
  );
+
+ return base+islandHill*roadFade;
 }
 
 function bendX(z){
@@ -2328,6 +2335,58 @@ function fern(x,z,size){
  }
 }
 
+// Wind-reactive understory plants break up repeated tree silhouettes.
+function shrub(x,z,size){
+ let g=group(x,z),y=height(x,z);
+ for(let cluster=0;cluster<3;cluster++){
+  let cx=x+range(-.34,.34)*size;
+  let cz=z+range(-.34,.34)*size;
+  let r=size*range(.34,.53);
+  let top=[cx,y+r*1.16,cz],ring=[];
+  for(let i=0;i<7;i++){
+   let a=i/7*TAU;
+   ring.push([cx+cos(a)*r*range(.82,1.12),y+r*range(.18,.42),cz+sin(a)*r*range(.82,1.12)]);
+  }
+  for(let i=0;i<ring.length;i++){
+   g.tri(top,ring[i],ring[(i+1)%ring.length],
+    tint(pick([0x286b38,0x347b3d,0x4b8b43,0x5a9445]),range(.9,1.12)),5);
+  }
+ }
+}
+
+// Faceted stones add natural variation to the forest floor.
+function boulder(x,z,size){
+ let g=group(x,z),y=height(x,z),lower=[],upper=[],sides=7;
+ for(let i=0;i<sides;i++){
+  let a=i/sides*TAU,wobble=range(.82,1.16);
+  lower.push([x+cos(a)*size*.72*wobble,y+.04,z+sin(a)*size*.72*wobble]);
+  upper.push([x+cos(a)*size*.49*wobble,y+size*range(.35,.57),z+sin(a)*size*.49*wobble]);
+ }
+ let peak=[x+range(-.12,.12)*size,y+size*range(.56,.76),z+range(-.12,.12)*size];
+ for(let i=0;i<sides;i++){
+  let n=(i+1)%sides,shade=range(.82,1.13);
+  g.quad(lower[i],lower[n],upper[n],upper[i],tint(pick([0x77786d,0x8a897b,0x696f69,0x9b9684]),shade),0);
+  g.tri(upper[i],upper[n],peak,tint(0x8b8d80,shade),0);
+ }
+}
+
+// Sparse wildflower clusters add small natural colour accents.
+function flowerPatch(x,z,size){
+ let g=group(x,z),y=height(x,z),petals=[0xf1d78b,0xe8a8a0,0xe9e4cf,0xd9b7e8];
+ for(let f=0;f<3;f++){
+  let fx=x+range(-.38,.38)*size,fz=z+range(-.38,.38)*size;
+  let stemH=size*range(.48,.83),center=[fx,y+stemH,fz];
+  g.beam([fx,y,fz],center,.012,0x477342,4,5);
+  for(let p=0;p<5;p++){
+   let a=p/5*TAU;
+   let outer=[fx+cos(a)*size*.15,y+stemH+size*.035,fz+sin(a)*size*.15];
+   let inner=[fx+cos(a+.5)*size*.045,y+stemH+size*.015,fz+sin(a+.5)*size*.045];
+   g.tri(center,outer,inner,pick(petals),5);
+  }
+  g.cylinder(fx,y+stemH-.018,fz,.035,.028,.035,0xe5bd55,5,3);
+ }
+}
+
 function buildJungle(){
  for(let i=0;i<3100;i++){
   let x=range(-498,498);
@@ -2392,6 +2451,36 @@ function buildJungle(){
   if(village(x,z)&&random()<.71)continue;
 
   fern(x,z,range(.4,1.58));
+ }
+
+ // A small, budget-conscious layer of ground detail.
+ for(let i=0;i<220;i++){
+  let x=range(-488,488),z=range(-488,488);
+  if(roadInfo(x,z).distance<10.5)continue;
+  if(village(x,z)&&random()>.24)continue;
+  let blocked=false;
+  for(let o of nearby(x,z)){
+   if(o.box&&Math.abs(x-o.x)<o.w+2.2&&Math.abs(z-o.z)<o.d+2.2){blocked=true;break;}
+  }
+  if(!blocked)shrub(x,z,range(1.1,2.25));
+ }
+
+ for(let i=0;i<95;i++){
+  let x=range(-488,488),z=range(-488,488);
+  if(roadInfo(x,z).distance<12)continue;
+  if(village(x,z)&&random()>.16)continue;
+  let blocked=false;
+  for(let o of nearby(x,z)){
+   if(o.box&&Math.abs(x-o.x)<o.w+3.5&&Math.abs(z-o.z)<o.d+3.5){blocked=true;break;}
+  }
+  if(!blocked)boulder(x,z,range(1.4,4.1));
+ }
+
+ for(let i=0;i<100;i++){
+  let x=range(-488,488),z=range(-488,488);
+  if(roadInfo(x,z).distance<9)continue;
+  if(village(x,z)&&random()>.38)continue;
+  flowerPatch(x,z,range(.8,1.55));
  }
 }
 
@@ -2474,7 +2563,7 @@ function makeCar(color,type=0,npc=false){
  }
 
  const smoothSections=[];
- const profileSteps=2;
+ const profileSteps=3;
 
  for(let i=0;i<sections.length-1;i++){
   let p0=sections[Math.max(0,i-1)];
@@ -2493,7 +2582,7 @@ function makeCar(color,type=0,npc=false){
 
  // Shared subdivision count: used by both ring generation and
  // the body material assignment below.
- const edgeSteps=2;
+ const edgeSteps=3;
 
  // Round the body cross-section by smoothly subdividing its
  // existing control points instead of changing its silhouette.
@@ -2679,6 +2768,43 @@ function makeCar(color,type=0,npc=false){
   );
  }
 
+ // Curved wheel-arch lips follow the existing wheel placement.
+ for(let side of [-1,1]){
+  for(let wheelZ of [-1.33,1.33]){
+   let previous=null;
+   for(let j=0;j<=10;j++){
+    let a=j/10*PI;
+    let current=[side*1.006,.349+Math.sin(a)*.423,wheelZ+Math.cos(a)*.423];
+    if(previous)g.beam(previous,current,.023,0x252d32,5,6);
+    previous=current;
+   }
+  }
+
+  // Hood creases, side skirts, recessed intakes and door handles.
+  g.beam([side*.63,.684,-1.79],[side*.77,.758,-.91],.018,0xbfc9cc,5,8);
+  g.beam([side*.985,.205,-.91],[side*.985,.205,1.13],.046,dark,6,6);
+  g.box(side*1.004,.565,.48,.035,.235,.49,dark,6);
+
+  for(let k=0;k<3;k++){
+   g.beam([side*1.027,.493+k*.064,.31],[side*1.027,.493+k*.064,.64],.012,0x7b8b91,4,8);
+  }
+
+  g.box(side*1.008,.682,1.015,.035,.042,.17,0x89969a,8);
+ }
+
+ // Front splitter, rear diffuser and cooling details.
+ g.box(0,.151,-2.145,1.96,.052,.31,dark,6);
+ g.box(0,.172,2.105,1.57,.105,.29,dark,6);
+ for(let k=-2;k<=2;k++){
+  g.box(k*.255,.126,2.14,.035,.09,.22,0x39464b,8);
+ }
+
+ g.beam([-.49,.802,-.929],[.12,.806,-.929],.012,dark,5,6);
+ g.beam([.17,.802,-.929],[.49,.802,-.929],.012,dark,5,6);
+ for(let k=-2;k<=2;k++){
+  g.beam([k*.18,.716,1.59],[k*.18,.716,1.91],.014,dark,4,6);
+ }
+
  if(!npc){
   if(type){
    for(let side of [-1,1]){
@@ -2727,6 +2853,9 @@ function makeWheel(){
  band(.349,.349,-.135,.135,0x191e22,6);
  band(.349,.319,.135,.159,0x23282b,6);
  band(.349,.319,-.135,-.159,0x23282b,6);
+
+ band(.207,.207,-.125,.125,0x879196,8,20);
+ g.box(0,.13,.155,.085,.16,.075,0xb84a36,6);
 
  for(let side of [-1,1]){
   band(.319,.268,side*.159,side*.166,0x20272b,6);
