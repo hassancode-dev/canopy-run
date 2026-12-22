@@ -648,7 +648,10 @@ function resize(){
 
  drawDistance=[220,320,430][quality];
 
- if(gl)gl.viewport(0,0,canvas.width,canvas.height);
+ if(gl){
+  gl.viewport(0,0,canvas.width,canvas.height);
+  if(postProgram&&postTexture)buildPostBuffer();
+ }
 }
 
 addEventListener("resize",resize);
@@ -1561,8 +1564,10 @@ void main(){
 }
 `;
 
-let worldProgram,skyProgram,shadowProgram;
-let wu,su,du,emptyVAO;
+let worldProgram,skyProgram,shadowProgram,postProgram;
+let wu,su,du,pu,emptyVAO;
+let postTexture,postDepth,postFB,postWidth=0,postHeight=0;
+let cinematicPost=true;
 let shadowTexture,shadowFB,shadowSize;
 let shadowVP=ID;
 let shadowPass=false;
@@ -1663,6 +1668,93 @@ function buildReflectionBuffer(){
  if(!planarReflection)console.warn("Planar reflection framebuffer unavailable:",status);
 }
 
+const POST_FS=`#version 300 es
+precision highp float;
+in vec2 uv;
+uniform sampler2D sceneTexture;
+uniform vec2 resolution;
+uniform float clockTime;
+uniform int quality;
+out vec4 frag;
+float hash12(vec2 p){
+ vec3 q=fract(vec3(p.xyx)*.1031);
+ q+=dot(q,q.yzx+33.33);
+ return fract((q.x+q.y)*q.z);
+}
+void main(){
+ vec2 screenUV=uv*.5+.5;
+ vec2 centered=screenUV-.5;
+ float r2=dot(centered,centered);
+ vec2 lensUV=screenUV+centered*r2*.018;
+ vec2 pixel=1.0/resolution;
+ vec2 radial=normalize(centered+vec2(.00001));
+ float aberration=quality==2?.72:quality==1?.38:0.0;
+ vec2 ca=radial*pixel*aberration;
+ vec3 base;
+ base.r=texture(sceneTexture,lensUV+ca).r;
+ base.g=texture(sceneTexture,lensUV).g;
+ base.b=texture(sceneTexture,lensUV-ca).b;
+ vec3 bloom=vec3(0.0);
+ if(quality>0){
+  vec2 b=pixel*(quality==2?2.35:1.65);
+  vec3 s0=texture(sceneTexture,lensUV+vec2(b.x,0.0)).rgb;
+  vec3 s1=texture(sceneTexture,lensUV-vec2(b.x,0.0)).rgb;
+  vec3 s2=texture(sceneTexture,lensUV+vec2(0.0,b.y)).rgb;
+  vec3 s3=texture(sceneTexture,lensUV-vec2(0.0,b.y)).rgb;
+  vec3 s4=texture(sceneTexture,lensUV+b).rgb;
+  vec3 s5=texture(sceneTexture,lensUV-b).rgb;
+  vec3 glow=(s0+s1+s2+s3+s4+s5)/6.0;
+  float bright=max(max(glow.r,glow.g),glow.b);
+  bloom=max(glow-vec3(.69),vec3(0.0))*smoothstep(.69,.98,bright);
+ }
+ base+=bloom*(quality==2?.34:.22);
+ base=(base-.5)*1.075+.5;
+ float luma=dot(base,vec3(.2126,.7152,.0722));
+ base=mix(vec3(luma),base,1.085);
+ float highlights=smoothstep(.38,.92,luma);
+ float shadowsMix=1.0-smoothstep(.08,.48,luma);
+ base+=vec3(.012,.018,.022)*shadowsMix;
+ base+=vec3(.026,.012,-.006)*highlights;
+ float vignette=1.0-smoothstep(.23,.78,r2)*.27;
+ base*=vignette;
+ float grain=hash12(gl_FragCoord.xy+floor(clockTime*24.0))-.5;
+ base+=grain*(quality==0?.006:.009);
+ frag=vec4(clamp(base,0.0,1.0),1.0);
+}`;
+
+function buildPostBuffer(){
+ if(!gl||!postProgram)return;
+ if(postTexture)gl.deleteTexture(postTexture);
+ if(postDepth)gl.deleteRenderbuffer(postDepth);
+ if(postFB)gl.deleteFramebuffer(postFB);
+ postWidth=canvas.width;postHeight=canvas.height;
+ postTexture=gl.createTexture();gl.bindTexture(gl.TEXTURE_2D,postTexture);
+ gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA8,postWidth,postHeight,0,gl.RGBA,gl.UNSIGNED_BYTE,null);
+ gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MIN_FILTER,gl.LINEAR);
+ gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MAG_FILTER,gl.LINEAR);
+ gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_WRAP_S,gl.CLAMP_TO_EDGE);
+ gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_WRAP_T,gl.CLAMP_TO_EDGE);
+ postDepth=gl.createRenderbuffer();gl.bindRenderbuffer(gl.RENDERBUFFER,postDepth);
+ gl.renderbufferStorage(gl.RENDERBUFFER,gl.DEPTH_COMPONENT24,postWidth,postHeight);
+ postFB=gl.createFramebuffer();gl.bindFramebuffer(gl.FRAMEBUFFER,postFB);
+ gl.framebufferTexture2D(gl.FRAMEBUFFER,gl.COLOR_ATTACHMENT0,gl.TEXTURE_2D,postTexture,0);
+ gl.framebufferRenderbuffer(gl.FRAMEBUFFER,gl.DEPTH_ATTACHMENT,gl.RENDERBUFFER,postDepth);
+ const status=gl.checkFramebufferStatus(gl.FRAMEBUFFER);
+ gl.bindFramebuffer(gl.FRAMEBUFFER,null);gl.bindTexture(gl.TEXTURE_2D,null);gl.bindRenderbuffer(gl.RENDERBUFFER,null);
+ cinematicPost=status===gl.FRAMEBUFFER_COMPLETE;
+ if(!cinematicPost)console.warn("Cinematic post framebuffer unavailable; using direct rendering:",status);
+}
+function applyCinematicPost(){
+ if(!cinematicPost||!postFB||!postProgram)return;
+ gl.bindFramebuffer(gl.FRAMEBUFFER,null);gl.viewport(0,0,canvas.width,canvas.height);
+ gl.disable(gl.DEPTH_TEST);gl.useProgram(postProgram);gl.bindVertexArray(emptyVAO);
+ gl.activeTexture(gl.TEXTURE0);gl.bindTexture(gl.TEXTURE_2D,postTexture);
+ gl.uniform1i(pu.sceneTexture,0);gl.uniform2f(pu.resolution,postWidth,postHeight);
+ gl.uniform1f(pu.clockTime,time);gl.uniform1i(pu.quality,quality);
+ gl.drawArrays(gl.TRIANGLES,0,3);gl.bindTexture(gl.TEXTURE_2D,null);
+ gl.bindVertexArray(null);gl.enable(gl.DEPTH_TEST);
+}
+
 function setupRenderer(){
  if(!gl){
   throw new Error("WebGL 2 is unavailable in this browser.");
@@ -1671,6 +1763,7 @@ function setupRenderer(){
  worldProgram=makeProgram(WORLD_VS,WORLD_FS);
  skyProgram=makeProgram(SKY_VS,SKY_FS);
  shadowProgram=makeProgram(SHADOW_VS,SHADOW_FS);
+ postProgram=makeProgram(SKY_VS,POST_FS);
 
  wu=uniforms(worldProgram,
   "vp model clockTime eye sun radiance fogEnd exposure lightVP shadowMap shadowPixel useShadow quality reflectionMap reflectionVP useReflection"
@@ -1681,6 +1774,7 @@ function setupRenderer(){
  );
 
  du=uniforms(shadowProgram,"model vp clockTime");
+ pu=uniforms(postProgram,"sceneTexture resolution clockTime quality");
 
  emptyVAO=gl.createVertexArray();
 
@@ -1694,6 +1788,7 @@ function setupRenderer(){
  resize();
  buildShadowBuffer();
  buildReflectionBuffer();
+ buildPostBuffer();
 }
 
 const colorCache=new Map();
@@ -2032,7 +2127,8 @@ function buildTerrain(){
     range(-.018,.018);
 
    let color=village(x,z)?
-    0x718e46:0x4d793c;
+    pick([0x78805a,0x887c58,0x68794f]):
+    pick([0x536c43,0x68764a,0x77724c,0x52634a,0x7b8052,0x5d7650]);
 
    g.quad(
     point(x,z),
@@ -2480,8 +2576,8 @@ function buildVillage(){
   }
  }
 
- for(let j=-1;j<=1;j++){
-  market(28+j*6,34);
+ for(let j=-2;j<=2;j++){
+  market(28+j*5,34);
  }
 
  // Central village clock tower
@@ -2608,8 +2704,8 @@ function jungleTree(x,z,size){
   0x2c6c3c,0x447c38,0x275f3c
  ]);
 
- // A compact binary fractal canopy: one trunk, two primary limbs,
- // and four terminal limbs. Fixed depth keeps forest cost predictable.
+ // Layered fractal canopy: four primary limbs split into eight
+ // secondary crowns. Broad leaf fans overlap to create a fuller silhouette.
  let trunkBase=[x,y-.2,z];
  let trunkTop=[x+range(-.06,.06)*size,y+h*.62,z+range(-.06,.06)*size];
 
@@ -2639,11 +2735,11 @@ function jungleTree(x,z,size){
   }
 
   // Four tapered triangular leaf fans form each terminal crown cluster.
-  let crownRadius=size*.105;
+  let crownRadius=size*.14;
   let crownTop=add(end,[0,crownRadius*.48,0]);
 
-  for(let leaf=0;leaf<4;leaf++){
-   let a=azimuth+leaf/4*TAU;
+  for(let leaf=0;leaf<5;leaf++){
+   let a=azimuth+leaf/5*TAU;
    let side=[-sin(a),0,cos(a)];
    let forward=[cos(a),.18,sin(a)];
    let center=add(end,mul(forward,crownRadius*.22));
@@ -2666,8 +2762,16 @@ function jungleTree(x,z,size){
  let branchLength=size*.39;
  let branchRadius=size*.018;
 
- growBranch(branchStart,0,branchLength,branchRadius,1);
- growBranch(branchStart,PI,branchLength,branchRadius,1);
+ for(let limb=0;limb<4;limb++){
+  growBranch(branchStart,limb*PI*.5+range(-.16,.16),branchLength*range(.94,1.08),branchRadius,1);
+ }
+ // Buttress roots flare into the forest floor and anchor the trunk visually.
+ for(let root=0;root<4;root++){
+  let a=root*PI*.5+range(-.12,.12);
+  let start=[x+cos(a)*size*.035,y-.08,z+sin(a)*size*.035];
+  let end=[x+cos(a)*size*.19,y+.08,z+sin(a)*size*.19];
+  g.beam(start,end,size*.021,tint(bark,.9),4,0);
+ }
 
  register({x,z,radius:size*.039});
 }
@@ -2757,8 +2861,27 @@ function flowerPatch(x,z,size){
  }
 }
 
+// Small multi-blade grass tufts add actual geometry above the procedural ground.
+// Material 5 reuses the existing wind motion, foliage lighting and alpha cutout.
+function grassTuft(x,z,size){
+ let g=group(x,z),y=height(x,z);
+ let palette=[0x71834a,0x8a8b50,0x536d43,0x9a9259,0x62794a];
+ for(let blade=0;blade<5;blade++){
+  let a=blade/5*TAU+range(-.35,.35);
+  let lean=range(.28,.72)*size;
+  let h=range(.48,1.05)*size;
+  let width=range(.07,.13)*size;
+  let base=[x+cos(a)*size*.12,y,z+sin(a)*size*.12];
+  let tip=[x+cos(a)*lean,y+h,z+sin(a)*lean];
+  let side=[-sin(a)*width,0,cos(a)*width];
+  let left=add(base,side),right=add(base,mul(side,-1));
+  let color=tint(pick(palette),range(.88,1.13));
+  g.tri(left,right,tip,color,5);
+ }
+}
+
 function buildJungle(){
- for(let i=0;i<3100;i++){
+ for(let i=0;i<4300;i++){
   let x=range(-498,498);
   let z=range(-498,498);
 
@@ -2783,7 +2906,7 @@ function buildJungle(){
    if(blocked)continue;
   }
 
-  if(city||random()<.32){
+  if(city||random()<.42){
    palm(x,z,range(5.5,10.8));
   }else{
    jungleTree(x,z,range(6.5,15.8));
@@ -2813,7 +2936,14 @@ function buildJungle(){
   }
  }
 
- for(let i=0;i<3400;i++){
+ for(let i=0;i<950;i++){
+  let x=range(-486,486),z=range(-486,486);
+  if(roadInfo(x,z).distance<7.8)continue;
+  if(village(x,z)&&random()<.72)continue;
+  grassTuft(x,z,range(.55,1.22));
+ }
+
+ for(let i=0;i<4700;i++){
   let x=range(-483,483);
   let z=range(-483,483);
 
@@ -2824,7 +2954,7 @@ function buildJungle(){
  }
 
  // A small, budget-conscious layer of ground detail.
- for(let i=0;i<220;i++){
+ for(let i=0;i<360;i++){
   let x=range(-488,488),z=range(-488,488);
   if(roadInfo(x,z).distance<10.5)continue;
   if(village(x,z)&&random()>.24)continue;
@@ -2835,7 +2965,7 @@ function buildJungle(){
   if(!blocked)shrub(x,z,range(1.1,2.25));
  }
 
- for(let i=0;i<95;i++){
+ for(let i=0;i<145;i++){
   let x=range(-488,488),z=range(-488,488);
   if(roadInfo(x,z).distance<12)continue;
   if(village(x,z)&&random()>.16)continue;
@@ -2846,7 +2976,7 @@ function buildJungle(){
   if(!blocked)boulder(x,z,range(1.4,4.1));
  }
 
- for(let i=0;i<100;i++){
+ for(let i=0;i<150;i++){
   let x=range(-488,488),z=range(-488,488);
   if(roadInfo(x,z).distance<9)continue;
   if(village(x,z)&&random()>.38)continue;
@@ -3539,7 +3669,7 @@ function createTraffic(){
    let nodes=rectangle(...routes[r],!!direction);
    let route=path(nodes,2.46);
 
-   let count=r%2?2:3;
+   let count=r%2?3:4; // 56 vehicles across the eight paired island routes.
 
    for(let k=0;k<count;k++){
     let s=(k/count+random()*.18)*route.length;
@@ -4948,8 +5078,9 @@ function render(){
  triangles=0;
 
  renderShadows();
-  renderPlanarReflection();
-  gl.viewport(0,0,canvas.width,canvas.height);
+ renderPlanarReflection();
+ gl.bindFramebuffer(gl.FRAMEBUFFER,cinematicPost?postFB:null);
+ gl.viewport(0,0,canvas.width,canvas.height);
 
  gl.clearColor(.66,.85,.94,1);
 
@@ -5068,6 +5199,7 @@ function render(){
   gl.activeTexture(gl.TEXTURE0);
  }
  gl.bindVertexArray(null);
+ applyCinematicPost();
 }
 
 // ============================================================
