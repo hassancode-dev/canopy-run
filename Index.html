@@ -648,7 +648,10 @@ function resize(){
 
  drawDistance=[220,320,430][quality];
 
- if(gl)gl.viewport(0,0,canvas.width,canvas.height);
+ if(gl){
+  gl.viewport(0,0,canvas.width,canvas.height);
+  if(postProgram&&postTexture)buildPostBuffer();
+ }
 }
 
 addEventListener("resize",resize);
@@ -1561,8 +1564,10 @@ void main(){
 }
 `;
 
-let worldProgram,skyProgram,shadowProgram;
-let wu,su,du,emptyVAO;
+let worldProgram,skyProgram,shadowProgram,postProgram;
+let wu,su,du,pu,emptyVAO;
+let postTexture,postDepth,postFB,postWidth=0,postHeight=0;
+let cinematicPost=true;
 let shadowTexture,shadowFB,shadowSize;
 let shadowVP=ID;
 let shadowPass=false;
@@ -1663,6 +1668,93 @@ function buildReflectionBuffer(){
  if(!planarReflection)console.warn("Planar reflection framebuffer unavailable:",status);
 }
 
+const POST_FS=`#version 300 es
+precision highp float;
+in vec2 uv;
+uniform sampler2D sceneTexture;
+uniform vec2 resolution;
+uniform float clockTime;
+uniform int quality;
+out vec4 frag;
+float hash12(vec2 p){
+ vec3 q=fract(vec3(p.xyx)*.1031);
+ q+=dot(q,q.yzx+33.33);
+ return fract((q.x+q.y)*q.z);
+}
+void main(){
+ vec2 screenUV=uv*.5+.5;
+ vec2 centered=screenUV-.5;
+ float r2=dot(centered,centered);
+ vec2 lensUV=screenUV+centered*r2*.018;
+ vec2 pixel=1.0/resolution;
+ vec2 radial=normalize(centered+vec2(.00001));
+ float aberration=quality==2?.72:quality==1?.38:0.0;
+ vec2 ca=radial*pixel*aberration;
+ vec3 base;
+ base.r=texture(sceneTexture,lensUV+ca).r;
+ base.g=texture(sceneTexture,lensUV).g;
+ base.b=texture(sceneTexture,lensUV-ca).b;
+ vec3 bloom=vec3(0.0);
+ if(quality>0){
+  vec2 b=pixel*(quality==2?2.35:1.65);
+  vec3 s0=texture(sceneTexture,lensUV+vec2(b.x,0.0)).rgb;
+  vec3 s1=texture(sceneTexture,lensUV-vec2(b.x,0.0)).rgb;
+  vec3 s2=texture(sceneTexture,lensUV+vec2(0.0,b.y)).rgb;
+  vec3 s3=texture(sceneTexture,lensUV-vec2(0.0,b.y)).rgb;
+  vec3 s4=texture(sceneTexture,lensUV+b).rgb;
+  vec3 s5=texture(sceneTexture,lensUV-b).rgb;
+  vec3 glow=(s0+s1+s2+s3+s4+s5)/6.0;
+  float bright=max(max(glow.r,glow.g),glow.b);
+  bloom=max(glow-vec3(.69),vec3(0.0))*smoothstep(.69,.98,bright);
+ }
+ base+=bloom*(quality==2?.34:.22);
+ base=(base-.5)*1.075+.5;
+ float luma=dot(base,vec3(.2126,.7152,.0722));
+ base=mix(vec3(luma),base,1.085);
+ float highlights=smoothstep(.38,.92,luma);
+ float shadowsMix=1.0-smoothstep(.08,.48,luma);
+ base+=vec3(.012,.018,.022)*shadowsMix;
+ base+=vec3(.026,.012,-.006)*highlights;
+ float vignette=1.0-smoothstep(.23,.78,r2)*.27;
+ base*=vignette;
+ float grain=hash12(gl_FragCoord.xy+floor(clockTime*24.0))-.5;
+ base+=grain*(quality==0?.006:.009);
+ frag=vec4(clamp(base,0.0,1.0),1.0);
+}`;
+
+function buildPostBuffer(){
+ if(!gl||!postProgram)return;
+ if(postTexture)gl.deleteTexture(postTexture);
+ if(postDepth)gl.deleteRenderbuffer(postDepth);
+ if(postFB)gl.deleteFramebuffer(postFB);
+ postWidth=canvas.width;postHeight=canvas.height;
+ postTexture=gl.createTexture();gl.bindTexture(gl.TEXTURE_2D,postTexture);
+ gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA8,postWidth,postHeight,0,gl.RGBA,gl.UNSIGNED_BYTE,null);
+ gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MIN_FILTER,gl.LINEAR);
+ gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MAG_FILTER,gl.LINEAR);
+ gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_WRAP_S,gl.CLAMP_TO_EDGE);
+ gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_WRAP_T,gl.CLAMP_TO_EDGE);
+ postDepth=gl.createRenderbuffer();gl.bindRenderbuffer(gl.RENDERBUFFER,postDepth);
+ gl.renderbufferStorage(gl.RENDERBUFFER,gl.DEPTH_COMPONENT24,postWidth,postHeight);
+ postFB=gl.createFramebuffer();gl.bindFramebuffer(gl.FRAMEBUFFER,postFB);
+ gl.framebufferTexture2D(gl.FRAMEBUFFER,gl.COLOR_ATTACHMENT0,gl.TEXTURE_2D,postTexture,0);
+ gl.framebufferRenderbuffer(gl.FRAMEBUFFER,gl.DEPTH_ATTACHMENT,gl.RENDERBUFFER,postDepth);
+ const status=gl.checkFramebufferStatus(gl.FRAMEBUFFER);
+ gl.bindFramebuffer(gl.FRAMEBUFFER,null);gl.bindTexture(gl.TEXTURE_2D,null);gl.bindRenderbuffer(gl.RENDERBUFFER,null);
+ cinematicPost=status===gl.FRAMEBUFFER_COMPLETE;
+ if(!cinematicPost)console.warn("Cinematic post framebuffer unavailable; using direct rendering:",status);
+}
+function applyCinematicPost(){
+ if(!cinematicPost||!postFB||!postProgram)return;
+ gl.bindFramebuffer(gl.FRAMEBUFFER,null);gl.viewport(0,0,canvas.width,canvas.height);
+ gl.disable(gl.DEPTH_TEST);gl.useProgram(postProgram);gl.bindVertexArray(emptyVAO);
+ gl.activeTexture(gl.TEXTURE0);gl.bindTexture(gl.TEXTURE_2D,postTexture);
+ gl.uniform1i(pu.sceneTexture,0);gl.uniform2f(pu.resolution,postWidth,postHeight);
+ gl.uniform1f(pu.clockTime,time);gl.uniform1i(pu.quality,quality);
+ gl.drawArrays(gl.TRIANGLES,0,3);gl.bindTexture(gl.TEXTURE_2D,null);
+ gl.bindVertexArray(null);gl.enable(gl.DEPTH_TEST);
+}
+
 function setupRenderer(){
  if(!gl){
   throw new Error("WebGL 2 is unavailable in this browser.");
@@ -1671,6 +1763,7 @@ function setupRenderer(){
  worldProgram=makeProgram(WORLD_VS,WORLD_FS);
  skyProgram=makeProgram(SKY_VS,SKY_FS);
  shadowProgram=makeProgram(SHADOW_VS,SHADOW_FS);
+ postProgram=makeProgram(SKY_VS,POST_FS);
 
  wu=uniforms(worldProgram,
   "vp model clockTime eye sun radiance fogEnd exposure lightVP shadowMap shadowPixel useShadow quality reflectionMap reflectionVP useReflection"
@@ -1681,6 +1774,7 @@ function setupRenderer(){
  );
 
  du=uniforms(shadowProgram,"model vp clockTime");
+ pu=uniforms(postProgram,"sceneTexture resolution clockTime quality");
 
  emptyVAO=gl.createVertexArray();
 
@@ -1694,6 +1788,7 @@ function setupRenderer(){
  resize();
  buildShadowBuffer();
  buildReflectionBuffer();
+ buildPostBuffer();
 }
 
 const colorCache=new Map();
@@ -4948,8 +5043,9 @@ function render(){
  triangles=0;
 
  renderShadows();
-  renderPlanarReflection();
-  gl.viewport(0,0,canvas.width,canvas.height);
+ renderPlanarReflection();
+ gl.bindFramebuffer(gl.FRAMEBUFFER,cinematicPost?postFB:null);
+ gl.viewport(0,0,canvas.width,canvas.height);
 
  gl.clearColor(.66,.85,.94,1);
 
@@ -5068,6 +5164,7 @@ function render(){
   gl.activeTexture(gl.TEXTURE0);
  }
  gl.bindVertexArray(null);
+ applyCinematicPost();
 }
 
 // ============================================================
