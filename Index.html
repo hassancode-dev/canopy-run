@@ -1142,12 +1142,19 @@ void main(){
  if(grass){
   // Multi-scale terrain material: broad vegetation zones, damp moss,
   // exposed soil, slope rock and distance-faded ground grain.
-  float macro=fbm(wp.xz*.018);
-  float patches=fbm(wp.xz*.061+vec2(8.3,2.7));
-  float moisture=noise2(wp.xz*.024+vec2(17.1,4.6));
-  float mottling=noise2(wp.xz*.39);
-  float fine=noise2(wp.xz*2.8);
-  float grit=noise2(wp.xz*12.5);
+  // Turbulence domain warp bends the procedural texture layers into
+  // irregular natural formations instead of evenly spaced noise bands.
+  vec2 warp=vec2(
+   fbm(wp.xz*.043+vec2(2.4,8.7)),
+   fbm(wp.xz*.043+vec2(13.1,1.9))
+  )-.5;
+  vec2 terrainUV=wp.xz+warp*24.0;
+  float macro=fbm(terrainUV*.018);
+  float patches=fbm(terrainUV*.061+vec2(8.3,2.7));
+  float moisture=noise2(terrainUV*.024+vec2(17.1,4.6));
+  float mottling=noise2(terrainUV*.39);
+  float fine=noise2(terrainUV*2.8);
+  float grit=noise2(terrainUV*12.5);
 
   float slope=1.0-clamp(N.y,0.0,1.0);
   float dryPatch=smoothstep(.43,.76,
