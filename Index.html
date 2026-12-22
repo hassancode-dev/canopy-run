@@ -1607,15 +1607,22 @@ function nearby(x,z){
 }
 
 function height(x,z){
- return (
+ let base=
   3.1*sin(x*.013)+
   3.8*cos(z*.011)+
   2.2*sin(x*.016+z*.012)+
-  1.2*cos(x*.023-z*.017)+
-  9.5*Math.exp(
-   -((x-267)**2+(z+280)**2)/30000
-  )
+  1.2*cos(x*.023-z*.017);
+
+ // Fade the raised island ridge out beside the road network.
+ let roadDistance=roadInfo(x,z).distance;
+ let roadFade=clamp((roadDistance-7.2)/23,0,1);
+ roadFade=roadFade*roadFade*(3-2*roadFade);
+
+ let islandHill=9.5*Math.exp(
+  -((x-267)**2+(z+280)**2)/30000
  );
+
+ return base+islandHill*roadFade;
 }
 
 function bendX(z){
@@ -2474,7 +2481,7 @@ function makeCar(color,type=0,npc=false){
  }
 
  const smoothSections=[];
- const profileSteps=2;
+ const profileSteps=3;
 
  for(let i=0;i<sections.length-1;i++){
   let p0=sections[Math.max(0,i-1)];
@@ -2493,7 +2500,7 @@ function makeCar(color,type=0,npc=false){
 
  // Shared subdivision count: used by both ring generation and
  // the body material assignment below.
- const edgeSteps=2;
+ const edgeSteps=3;
 
  // Round the body cross-section by smoothly subdividing its
  // existing control points instead of changing its silhouette.
@@ -2679,6 +2686,43 @@ function makeCar(color,type=0,npc=false){
   );
  }
 
+ // Curved wheel-arch lips follow the existing wheel placement.
+ for(let side of [-1,1]){
+  for(let wheelZ of [-1.33,1.33]){
+   let previous=null;
+   for(let j=0;j<=10;j++){
+    let a=j/10*PI;
+    let current=[side*1.006,.349+Math.sin(a)*.423,wheelZ+Math.cos(a)*.423];
+    if(previous)g.beam(previous,current,.023,0x252d32,5,6);
+    previous=current;
+   }
+  }
+
+  // Hood creases, side skirts, recessed intakes and door handles.
+  g.beam([side*.63,.684,-1.79],[side*.77,.758,-.91],.018,0xbfc9cc,5,8);
+  g.beam([side*.985,.205,-.91],[side*.985,.205,1.13],.046,dark,6,6);
+  g.box(side*1.004,.565,.48,.035,.235,.49,dark,6);
+
+  for(let k=0;k<3;k++){
+   g.beam([side*1.027,.493+k*.064,.31],[side*1.027,.493+k*.064,.64],.012,0x7b8b91,4,8);
+  }
+
+  g.box(side*1.008,.682,1.015,.035,.042,.17,0x89969a,8);
+ }
+
+ // Front splitter, rear diffuser and cooling details.
+ g.box(0,.151,-2.145,1.96,.052,.31,dark,6);
+ g.box(0,.172,2.105,1.57,.105,.29,dark,6);
+ for(let k=-2;k<=2;k++){
+  g.box(k*.255,.126,2.14,.035,.09,.22,0x39464b,8);
+ }
+
+ g.beam([-.49,.802,-.929],[.12,.806,-.929],.012,dark,5,6);
+ g.beam([.17,.802,-.929],[.49,.802,-.929],.012,dark,5,6);
+ for(let k=-2;k<=2;k++){
+  g.beam([k*.18,.716,1.59],[k*.18,.716,1.91],.014,dark,4,6);
+ }
+
  if(!npc){
   if(type){
    for(let side of [-1,1]){
@@ -2727,6 +2771,9 @@ function makeWheel(){
  band(.349,.349,-.135,.135,0x191e22,6);
  band(.349,.319,.135,.159,0x23282b,6);
  band(.349,.319,-.135,-.159,0x23282b,6);
+
+ band(.207,.207,-.125,.125,0x879196,8,20);
+ g.box(0,.13,.155,.085,.16,.075,0xb84a36,6);
 
  for(let side of [-1,1]){
   band(.319,.268,side*.159,side*.166,0x20272b,6);
