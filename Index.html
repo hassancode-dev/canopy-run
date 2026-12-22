@@ -962,6 +962,31 @@ out vec4 frag;
 
 ${COMMON}
 
+// Shared world-space 3D noise keeps foliage cutouts stable from every view.
+float foliageHash(vec3 p){
+ p=fract(p*.1031);
+ p+=dot(p,p.yzx+33.33);
+ return fract((p.x+p.y)*p.z);
+}
+float foliageNoise(vec3 p){
+ vec3 i=floor(p);
+ vec3 f=fract(p);
+ f=f*f*(3.0-2.0*f);
+ float n000=foliageHash(i);
+ float n100=foliageHash(i+vec3(1,0,0));
+ float n010=foliageHash(i+vec3(0,1,0));
+ float n110=foliageHash(i+vec3(1,1,0));
+ float n001=foliageHash(i+vec3(0,0,1));
+ float n101=foliageHash(i+vec3(1,0,1));
+ float n011=foliageHash(i+vec3(0,1,1));
+ float n111=foliageHash(i+vec3(1,1,1));
+ return mix(
+  mix(mix(n000,n100,f.x),mix(n010,n110,f.x),f.y),
+  mix(mix(n001,n101,f.x),mix(n011,n111,f.x),f.y),
+  f.z
+ );
+}
+
 float shadowVisibility(vec3 position,vec3 normal){
  if(!useShadow)return 1.0;
 
@@ -1005,6 +1030,14 @@ float shadowVisibility(vec3 position,vec3 normal){
 
 void main(){
  if(length(wn)<.00001)discard;
+
+ // Procedural alpha mask only affects foliage (material 5).
+ // World-space 3D noise avoids UV seams and camera-facing stipple.
+ if(mat>4.5&&mat<5.5){
+  float broad=foliageNoise(wp*.72);
+  float fine=foliageNoise(wp*2.15+vec3(7.1,2.8,4.6));
+  if(mix(broad,fine,.24)<.285)discard;
+ }
 
  vec3 N=normalize(wn);
 
@@ -1315,6 +1348,8 @@ layout(location=3) in float material;
 uniform mat4 model;
 uniform mat4 vp;
 uniform float clockTime;
+out vec3 shadowWorldPos;
+flat out float shadowMaterial;
 
 float terrainHash(vec2 p){
  vec3 q=fract(vec3(p.xyx)*.1031);
@@ -1350,12 +1385,46 @@ void main(){
   p.z+=sin(clockTime*.83+p.x*.55)*.044;
  }
 
+ shadowWorldPos=p.xyz;
+ shadowMaterial=material;
  gl_Position=vp*p;
 }`;
 
 const SHADOW_FS=`#version 300 es
 precision highp float;
-void main(){}
+in vec3 shadowWorldPos;
+flat in float shadowMaterial;
+
+float foliageHash(vec3 p){
+ p=fract(p*.1031);
+ p+=dot(p,p.yzx+33.33);
+ return fract((p.x+p.y)*p.z);
+}
+float foliageNoise(vec3 p){
+ vec3 i=floor(p);
+ vec3 f=fract(p);
+ f=f*f*(3.0-2.0*f);
+ float n000=foliageHash(i);
+ float n100=foliageHash(i+vec3(1,0,0));
+ float n010=foliageHash(i+vec3(0,1,0));
+ float n110=foliageHash(i+vec3(1,1,0));
+ float n001=foliageHash(i+vec3(0,0,1));
+ float n101=foliageHash(i+vec3(1,0,1));
+ float n011=foliageHash(i+vec3(0,1,1));
+ float n111=foliageHash(i+vec3(1,1,1));
+ return mix(
+  mix(mix(n000,n100,f.x),mix(n010,n110,f.x),f.y),
+  mix(mix(n001,n101,f.x),mix(n011,n111,f.x),f.y),
+  f.z
+ );
+}
+void main(){
+ if(shadowMaterial>4.5&&shadowMaterial<5.5){
+  float broad=foliageNoise(shadowWorldPos*.72);
+  float fine=foliageNoise(shadowWorldPos*2.15+vec3(7.1,2.8,4.6));
+  if(mix(broad,fine,.24)<.285)discard;
+ }
+}
 `;
 
 let worldProgram,skyProgram,shadowProgram;
