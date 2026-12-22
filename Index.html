@@ -2861,6 +2861,25 @@ function flowerPatch(x,z,size){
  }
 }
 
+// Small multi-blade grass tufts add actual geometry above the procedural ground.
+// Material 5 reuses the existing wind motion, foliage lighting and alpha cutout.
+function grassTuft(x,z,size){
+ let g=group(x,z),y=height(x,z);
+ let palette=[0x71834a,0x8a8b50,0x536d43,0x9a9259,0x62794a];
+ for(let blade=0;blade<5;blade++){
+  let a=blade/5*TAU+range(-.35,.35);
+  let lean=range(.28,.72)*size;
+  let h=range(.48,1.05)*size;
+  let width=range(.07,.13)*size;
+  let base=[x+cos(a)*size*.12,y,z+sin(a)*size*.12];
+  let tip=[x+cos(a)*lean,y+h,z+sin(a)*lean];
+  let side=[-sin(a)*width,0,cos(a)*width];
+  let left=add(base,side),right=add(base,mul(side,-1));
+  let color=tint(pick(palette),range(.88,1.13));
+  g.tri(left,right,tip,color,5);
+ }
+}
+
 function buildJungle(){
  for(let i=0;i<4300;i++){
   let x=range(-498,498);
@@ -2915,6 +2934,13 @@ function buildJungle(){
 
    if(!blocked)palm(x,z,range(6,9.4));
   }
+ }
+
+ for(let i=0;i<950;i++){
+  let x=range(-486,486),z=range(-486,486);
+  if(roadInfo(x,z).distance<7.8)continue;
+  if(village(x,z)&&random()<.72)continue;
+  grassTuft(x,z,range(.55,1.22));
  }
 
  for(let i=0;i<4700;i++){
