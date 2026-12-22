@@ -4831,9 +4831,7 @@ function renderPlanarReflection(){
  gl.activeTexture(gl.TEXTURE0);
  gl.bindTexture(gl.TEXTURE_2D,shadowTexture);
  gl.uniform1i(wu.shadowMap,0);
- gl.activeTexture(gl.TEXTURE1);
- gl.bindTexture(gl.TEXTURE_2D,reflectionTexture);
- gl.uniform1i(wu.reflectionMap,1);
+ // Do not bind the reflection target while it is attached for drawing.
  draw(mountainMesh);
  gl.uniform1f(wu.fogEnd,drawDistance);
  for(let c of chunks)if(visibleChunk(c,eye,forward,right))draw(c.mesh);
