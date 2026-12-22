@@ -2604,7 +2604,7 @@ function buildVillage(){
     if(!blocked)house(hx,hz,range(8.6,9.6),range(7.8,9.0),random()>.72?2:1,side);
    }
   }
-  for(let j=0;j<3;j++)market(x-30+j*5.8,z+30);
+  for(let j=0;j<3;j++)market(x-36+j*5.8,z+36);
   lamp(x-7.55,z-7.6);lamp(x+7.55,z+7.6);
  }
 
@@ -5214,6 +5214,12 @@ function render(){
   session.mode==="race"
  ){
   renderVehicle(rival,rival.body);
+ }
+
+ for(let car of parkedCars){
+  let dx=car.x-eye[0],dz=car.z-eye[2];
+  if(dx*dx+dz*dz>drawDistance*drawDistance)continue;
+  renderVehicle(car,car.body);
  }
 
  renderVehicle(player,playerMesh,true);
