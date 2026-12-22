@@ -1287,6 +1287,23 @@ void main(){
 
  vec3 ambient=hemi*base*(1.0-metal)*ao;
 
+ // Approximate multi-bounce global illumination: nearby ground colors
+ // softly tint upward-facing surfaces, while sky fill lifts shadowed areas.
+ float groundBounceWeight=(1.0-sat(N.y*.5+.5))*.34+
+  exp(-max(wp.y,0.0)*.035)*.12;
+ vec3 groundBounce=mix(
+  vec3(.19,.115,.065),
+  vec3(.16,.27,.13),
+  sat(aoLarge*.72+aoSmall*.28)
+ );
+ vec3 skyBounce=mix(
+  vec3(.19,.25,.34),
+  vec3(.34,.43,.52),
+  sat(N.y*.5+.5)
+ );
+ ambient+=base*(groundBounce*groundBounceWeight+
+  skyBounce*.075)*(1.0-metal)*ao;
+
  vec3 env=environment(reflected,L,rough);
 
  vec3 spec=env*fresnel(nv,F0)*
