@@ -1009,41 +1009,32 @@ float shadowVisibility(vec3 position,vec3 normal){
  )return 1.0;
 
  float depth=p.z-mix(.00022,.000055,nl);
+ // Rotated Poisson-disk PCF distributes taps without a visible square grid.
+ const vec2 poisson[12]=vec2[12](
+  vec2(-.326,-.406),vec2(-.840,-.074),
+  vec2(-.696,.457),vec2(-.203,.621),
+  vec2(.962,-.195),vec2(.473,-.480),
+  vec2(.519,.767),vec2(.185,-.893),
+  vec2(.507,.064),vec2(.896,.412),
+  vec2(-.322,-.933),vec2(-.792,-.598)
+ );
+ float angle=noise2(position.xz*.071)*6.2831853;
+ mat2 rotate=mat2(cos(angle),-sin(angle),sin(angle),cos(angle));
+ float radius=quality==0?1.15:(quality==1?1.8:2.55);
+ int taps=quality==0?4:(quality==1?8:12);
  float result=0.0;
-
- if(quality==0){
-  result=texture(shadowMap,vec3(p.xy,depth));
- }else if(quality==1){
-  // Balanced quality keeps the existing 3x3 PCF footprint.
-  for(int i=-1;i<=1;i++){
-   for(int j=-1;j<=1;j++){
-    result+=texture(
-     shadowMap,
-     vec3(p.xy+vec2(float(i),float(j))*shadowPixel,depth)
-    );
-   }
-  }
-  result/=9.0;
- }else{
-  // High quality uses a weighted 5x5 PCF kernel for smoother edges.
-  float totalWeight=0.0;
-  for(int i=-2;i<=2;i++){
-   float wx=3.0-abs(float(i));
-   for(int j=-2;j<=2;j++){
-    float wy=3.0-abs(float(j));
-    float weight=wx*wy;
-    result+=texture(
-     shadowMap,
-     vec3(
-      p.xy+vec2(float(i),float(j))*shadowPixel,
-      depth
-     )
-    )*weight;
-    totalWeight+=weight;
-   }
-  }
-  result/=max(totalWeight,1.0);
+ for(int i=0;i<12;i++){
+  if(i>=taps)break;
+  vec2 offset=rotate*poisson[i]*radius*shadowPixel;
+  float weight=1.0-length(poisson[i])*.22;
+  result+=texture(shadowMap,vec3(p.xy+offset,depth))*weight;
  }
+ float totalWeight=0.0;
+ for(int i=0;i<12;i++){
+  if(i>=taps)break;
+  totalWeight+=1.0-length(poisson[i])*.22;
+ }
+ result/=max(totalWeight,.001);
 
  float edge=max(abs(p.x-.5),abs(p.y-.5));
 
