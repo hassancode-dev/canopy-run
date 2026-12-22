@@ -2465,10 +2465,38 @@ function makeCar(color,type=0,npc=false){
   [2.17,.84,.32,.54]
  ];
 
+ // Smooth profile interpolation keeps the original car proportions
+ // while removing the hard steps between body sections.
+ function catmull(a,b,c,d,t){
+  return .5*((2*b)+(-a+c)*t+
+   (2*a-5*b+4*c-d)*t*t+
+   (-a+3*b-3*c+d)*t*t*t);
+ }
+
+ const smoothSections=[];
+ const profileSteps=2;
+
+ for(let i=0;i<sections.length-1;i++){
+  let p0=sections[Math.max(0,i-1)];
+  let p1=sections[i];
+  let p2=sections[i+1];
+  let p3=sections[Math.min(sections.length-1,i+2)];
+
+  for(let step=0;step<profileSteps;step++){
+   let t=step/profileSteps;
+   smoothSections.push(p1.map((v,k)=>
+    catmull(p0[k],v,p2[k],p3[k],t)
+   ));
+  }
+ }
+ smoothSections.push(sections.at(-1));
+
+ // Round the body cross-section by smoothly subdividing its
+ // existing control points instead of changing its silhouette.
  function ring(s){
   let [z,b,lo,hi]=s;
 
-  return [
+  const controls=[
    [-b*.82,lo,z],
    [-b*.96,lo+.052,z],
    [-b,lo+.17,z],
@@ -2483,19 +2511,40 @@ function makeCar(color,type=0,npc=false){
    [b*.96,lo+.052,z],
    [b*.82,lo,z]
   ];
+
+  const points=[];
+  const edgeSteps=2;
+
+  for(let i=0;i<controls.length;i++){
+   let p0=controls[(i-1+controls.length)%controls.length];
+   let p1=controls[i];
+   let p2=controls[(i+1)%controls.length];
+   let p3=controls[(i+2)%controls.length];
+
+   for(let step=0;step<edgeSteps;step++){
+    let t=step/edgeSteps;
+    points.push([
+     catmull(p0[0],p1[0],p2[0],p3[0],t),
+     catmull(p0[1],p1[1],p2[1],p3[1],t),
+     z
+    ]);
+   }
+  }
+
+  return points;
  }
 
- for(let i=0;i<sections.length-1;i++){
-  let a=ring(sections[i]);
-  let b=ring(sections[i+1]);
+ for(let i=0;i<smoothSections.length-1;i++){
+  let a=ring(smoothSections[i]);
+  let b=ring(smoothSections[i+1]);
 
   for(let j=0;j<a.length;j++){
    let next=(j+1)%a.length;
 
    g.quad(
     a[j],b[j],b[next],a[next],
-    j===a.length-1?dark:color,
-    j===a.length-1?6:1
+    j>=a.length-edgeSteps?dark:color,
+    j>=a.length-edgeSteps?6:1
    );
   }
  }
