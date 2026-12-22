@@ -2335,6 +2335,58 @@ function fern(x,z,size){
  }
 }
 
+// Wind-reactive understory plants break up repeated tree silhouettes.
+function shrub(x,z,size){
+ let g=group(x,z),y=height(x,z);
+ for(let cluster=0;cluster<3;cluster++){
+  let cx=x+range(-.34,.34)*size;
+  let cz=z+range(-.34,.34)*size;
+  let r=size*range(.34,.53);
+  let top=[cx,y+r*1.16,cz],ring=[];
+  for(let i=0;i<7;i++){
+   let a=i/7*TAU;
+   ring.push([cx+cos(a)*r*range(.82,1.12),y+r*range(.18,.42),cz+sin(a)*r*range(.82,1.12)]);
+  }
+  for(let i=0;i<ring.length;i++){
+   g.tri(top,ring[i],ring[(i+1)%ring.length],
+    tint(pick([0x286b38,0x347b3d,0x4b8b43,0x5a9445]),range(.9,1.12)),5);
+  }
+ }
+}
+
+// Faceted stones add natural variation to the forest floor.
+function boulder(x,z,size){
+ let g=group(x,z),y=height(x,z),lower=[],upper=[],sides=7;
+ for(let i=0;i<sides;i++){
+  let a=i/sides*TAU,wobble=range(.82,1.16);
+  lower.push([x+cos(a)*size*.72*wobble,y+.04,z+sin(a)*size*.72*wobble]);
+  upper.push([x+cos(a)*size*.49*wobble,y+size*range(.35,.57),z+sin(a)*size*.49*wobble]);
+ }
+ let peak=[x+range(-.12,.12)*size,y+size*range(.56,.76),z+range(-.12,.12)*size];
+ for(let i=0;i<sides;i++){
+  let n=(i+1)%sides,shade=range(.82,1.13);
+  g.quad(lower[i],lower[n],upper[n],upper[i],tint(pick([0x77786d,0x8a897b,0x696f69,0x9b9684]),shade),0);
+  g.tri(upper[i],upper[n],peak,tint(0x8b8d80,shade),0);
+ }
+}
+
+// Sparse wildflower clusters add small natural colour accents.
+function flowerPatch(x,z,size){
+ let g=group(x,z),y=height(x,z),petals=[0xf1d78b,0xe8a8a0,0xe9e4cf,0xd9b7e8];
+ for(let f=0;f<3;f++){
+  let fx=x+range(-.38,.38)*size,fz=z+range(-.38,.38)*size;
+  let stemH=size*range(.48,.83),center=[fx,y+stemH,fz];
+  g.beam([fx,y,fz],center,.012,0x477342,4,5);
+  for(let p=0;p<5;p++){
+   let a=p/5*TAU;
+   let outer=[fx+cos(a)*size*.15,y+stemH+size*.035,fz+sin(a)*size*.15];
+   let inner=[fx+cos(a+.5)*size*.045,y+stemH+size*.015,fz+sin(a+.5)*size*.045];
+   g.tri(center,outer,inner,pick(petals),5);
+  }
+  g.cylinder(fx,y+stemH-.018,fz,.035,.028,.035,0xe5bd55,5,3);
+ }
+}
+
 function buildJungle(){
  for(let i=0;i<3100;i++){
   let x=range(-498,498);
@@ -2399,6 +2451,36 @@ function buildJungle(){
   if(village(x,z)&&random()<.71)continue;
 
   fern(x,z,range(.4,1.58));
+ }
+
+ // A small, budget-conscious layer of ground detail.
+ for(let i=0;i<220;i++){
+  let x=range(-488,488),z=range(-488,488);
+  if(roadInfo(x,z).distance<10.5)continue;
+  if(village(x,z)&&random()>.24)continue;
+  let blocked=false;
+  for(let o of nearby(x,z)){
+   if(o.box&&Math.abs(x-o.x)<o.w+2.2&&Math.abs(z-o.z)<o.d+2.2){blocked=true;break;}
+  }
+  if(!blocked)shrub(x,z,range(1.1,2.25));
+ }
+
+ for(let i=0;i<95;i++){
+  let x=range(-488,488),z=range(-488,488);
+  if(roadInfo(x,z).distance<12)continue;
+  if(village(x,z)&&random()>.16)continue;
+  let blocked=false;
+  for(let o of nearby(x,z)){
+   if(o.box&&Math.abs(x-o.x)<o.w+3.5&&Math.abs(z-o.z)<o.d+3.5){blocked=true;break;}
+  }
+  if(!blocked)boulder(x,z,range(1.4,4.1));
+ }
+
+ for(let i=0;i<100;i++){
+  let x=range(-488,488),z=range(-488,488);
+  if(roadInfo(x,z).distance<9)continue;
+  if(village(x,z)&&random()>.38)continue;
+  flowerPatch(x,z,range(.8,1.55));
  }
 }
 
