@@ -1349,6 +1349,7 @@ uniform mat4 model;
 uniform mat4 vp;
 uniform float clockTime;
 out vec3 shadowWorldPos;
+flat out float shadowMaterial;
 
 float terrainHash(vec2 p){
  vec3 q=fract(vec3(p.xyx)*.1031);
@@ -1385,12 +1386,14 @@ void main(){
  }
 
  shadowWorldPos=p.xyz;
+ shadowMaterial=material;
  gl_Position=vp*p;
 }`;
 
 const SHADOW_FS=`#version 300 es
 precision highp float;
 in vec3 shadowWorldPos;
+flat in float shadowMaterial;
 
 float foliageHash(vec3 p){
  p=fract(p*.1031);
@@ -1416,9 +1419,11 @@ float foliageNoise(vec3 p){
  );
 }
 void main(){
- float broad=foliageNoise(shadowWorldPos*.72);
- float fine=foliageNoise(shadowWorldPos*2.15+vec3(7.1,2.8,4.6));
- if(mix(broad,fine,.24)<.285)discard;
+ if(shadowMaterial>4.5&&shadowMaterial<5.5){
+  float broad=foliageNoise(shadowWorldPos*.72);
+  float fine=foliageNoise(shadowWorldPos*2.15+vec3(7.1,2.8,4.6));
+  if(mix(broad,fine,.24)<.285)discard;
+ }
 }
 `;
 
