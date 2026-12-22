@@ -2026,6 +2026,10 @@ function nearby(x,z){
  return result;
 }
 
+function riverCenterX(z){
+ return -220+32*sin(z*.009)+10*sin(z*.021);
+}
+
 function height(x,z){
   // Broad valley undulation plus several long, overlapping mountain spines.
   let base=
@@ -2074,13 +2078,23 @@ function height(x,z){
    westernSpine+centralSpine+northernSpine+summitMass+
    ruggedness;
 
-  let riverX=-250+42*sin(z*.009)+12*sin(z*.021);
-  let riverOffset=x-riverX;
+  let riverOffset=x-riverCenterX(z);
   let riverChannel=-3.2*Math.exp(-(riverOffset*riverOffset)/24);
   let fallT=clamp((z+72)/6,0,1);
   fallT=fallT*fallT*(3-2*fallT);
   let fallDrop=10*fallT*Math.exp(-(riverOffset*riverOffset)/90);
-  return base+mountainMass*roadFade+riverChannel-fallDrop;
+  let riverBedFade=clamp(roadDistance/9,0,1);
+  return base+mountainMass*roadFade+(riverChannel-fallDrop)*riverBedFade;
+}
+
+function riverWaterY(x,z){
+ let offset=x-riverCenterX(z);
+ let channel=-3.2*Math.exp(-(offset*offset)/24);
+ let t=clamp((z+72)/6,0,1);
+ t=t*t*(3-2*t);
+ let drop=10*t*Math.exp(-(offset*offset)/90);
+ let roadBlend=clamp(roadInfo(x,z).distance/9,0,1);
+ return height(x,z)+.34+(channel-drop)*(1-roadBlend);
 }
 
 function bendX(z){
@@ -2230,21 +2244,21 @@ function buildTerrain(){
  // A carved river winds through the western highlands.
  for(let z=-430;z<430;z+=4){
   let za=z,zb=z+4;
-  let xa=-250+42*sin(za*.009)+12*sin(za*.021);
-  let xb=-250+42*sin(zb*.009)+12*sin(zb*.021);
+  let xa=riverCenterX(za);
+  let xb=riverCenterX(zb);
   let dx=xb-xa,dz=4,len=Math.hypot(dx,dz)||1;
   let nx=dz/len,nz=-dx/len,width=3.55;
   let g=group((xa+xb)*.5,(za+zb)*.5);
-  let aL=[xa-nx*width,height(xa-nx*width,za)+.34,za-nz*width];
-  let aR=[xa+nx*width,height(xa+nx*width,za)+.34,za+nz*width];
-  let bL=[xb-nx*width,height(xb-nx*width,zb)+.34,zb-nz*width];
-  let bR=[xb+nx*width,height(xb+nx*width,zb)+.34,zb+nz*width];
+  let aL=[xa-nx*width,riverWaterY(xa-nx*width,za),za-nz*width];
+  let aR=[xa+nx*width,riverWaterY(xa+nx*width,za),za+nz*width];
+  let bL=[xb-nx*width,riverWaterY(xb-nx*width,zb),zb-nz*width];
+  let bR=[xb+nx*width,riverWaterY(xb+nx*width,zb),zb+nz*width];
   g.quad(aL,bL,bR,aR,[0.035,.19,.22],10);
  }
  // Vertical sheet over the carved drop forms the waterfall.
  {
-  let z=-69,x=-250+42*sin(z*.009)+12*sin(z*.021);
-  let top=height(x,-73)+.48,bottom=height(x,-63)+.48,g=group(x,z);
+  let z=-69,x=riverCenterX(z);
+  let top=riverWaterY(x,-73)+.14,bottom=riverWaterY(x,-63)+.14,g=group(x,z);
   g.quad([x-3.45,top,z],[x+3.45,top,z],
    [x+3.45,bottom,z],[x-3.45,bottom,z],[0.055,.34,.39],10);
   g.quad([x-4.2,bottom+.12,z+1.1],[x+4.2,bottom+.12,z+1.1],
@@ -2352,6 +2366,20 @@ function buildRoads(){
    point(b.x-nx*4.35,b.z-nz*4.35,.16),
    point(b.x+nx*4.35,b.z+nz*4.35,.16),
    point(a.x+nx*4.35,a.z+nz*4.35,.16),0x414849,4);
+ }
+
+ // Stone parapets mark river crossings while the channel remains below the road.
+ for(let j=-3;j<=3;j++){
+  let z=j*D,x=riverCenterX(z),roadZ=z+bendZ(x),y=height(x,roadZ)+.62;
+  let g=group(x,roadZ);
+  for(let side of [-1,1]){
+   let edgeZ=roadZ+side*4.35;
+   g.beam([x-10,y,edgeZ],[x+10,y,edgeZ],.13,0x756d60,6);
+   for(let k=-2;k<=2;k++){
+    let px=x+k*4;
+    g.box(px,y-.32,edgeZ,.24,.68,.24,0x847968);
+   }
+  }
  }
 
  // Two informal dirt tracks branch into the jungle for off-road exploration.
