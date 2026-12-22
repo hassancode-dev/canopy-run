@@ -1173,6 +1173,21 @@ void main(){
   ground=mix(ground,drySoil,soilMask*.68);
   ground=mix(ground,rockySoil,rockMask*.78);
 
+  // Multi-material texture splatting: moss, soil, exposed rock and
+  // fine pebble deposits share continuous noise masks with soft borders.
+  float pebbleNoise=fbm(terrainUV*.17+vec2(23.4,5.8));
+  float pebbleMask=smoothstep(.61,.79,pebbleNoise)*
+   smoothstep(.22,.68,slope)*(.35+.65*(1.0-moisture));
+  vec3 pebble=toLinear(vec3(.48,.46,.37))*
+   (.88+noise2(terrainUV*4.6)*.22);
+  ground=mix(ground,pebble,pebbleMask*.42);
+
+  float litterNoise=noise2(terrainUV*.52+vec2(6.2,19.4));
+  float litterMask=smoothstep(.69,.86,litterNoise)*
+   (1.0-smoothstep(.48,.82,slope));
+  vec3 litter=toLinear(vec3(.31,.27,.16));
+  ground=mix(ground,litter,litterMask*.24);
+
   float broadVariation=.79+macro*.42+patches*.23;
   float surfaceGrain=1.0+(mottling-.5)*.16+
    (fine-.5)*.12*detail+(grit-.5)*.055*detail;
