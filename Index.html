@@ -543,9 +543,9 @@ function ortho(l,r,b,t,n,f){
  ]);
 }
 
-function lookAt(eye,target){
+function lookAt(eye,target,upAxis=[0,1,0]){
  let z=unit(sub(eye,target));
- let x=unit(cross([0,1,0],z));
+ let x=unit(cross(upAxis,z));
  let y=cross(z,x);
 
  return new Float32Array([
@@ -957,6 +957,9 @@ uniform sampler2DShadow shadowMap;
 uniform vec2 shadowPixel;
 uniform bool useShadow;
 uniform int quality;
+uniform sampler2D reflectionMap;
+uniform mat4 reflectionVP;
+uniform bool useReflection;
 
 out vec4 frag;
 
@@ -1066,6 +1069,26 @@ void main(){
  vec3 L=normalize(sun);
 
  float d=length(eye-wp);
+
+ if(mat>9.5&&mat<10.5){
+  float nv=max(dot(normalize(wn),V),0.0);
+  vec3 reflected=vec3(.08,.19,.22);
+  if(useReflection){
+   vec4 rq=reflectionVP*vec4(wp,1.0);
+   vec2 ruv=rq.xy/max(rq.w,.0001)*.5+.5;
+   float ripple=fbm(wp.xz*.035+vec2(clockTime*.018,-clockTime*.012));
+   vec2 warp=(vec2(noise2(wp.xz*.075+clockTime*.021),
+    noise2(wp.xz*.075+vec2(9.0,-clockTime*.018)))-.5)*.012;
+   ruv+=warp*(.35+ripple);
+   if(ruv.x>=0.0&&ruv.x<=1.0&&ruv.y>=0.0&&ruv.y<=1.0)
+    reflected=texture(reflectionMap,ruv).rgb;
+  }
+  float fresnel=.035+.965*pow(1.0-nv,5.0);
+  vec3 water=mix(vec3(.012,.105,.125),reflected,clamp(.34+fresnel*.72,0.0,.96));
+  water+=vec3(.008,.025,.028)*(noise2(wp.xz*.11+clockTime*.012)-.5);
+  frag=vec4(clamp(water,0.0,1.0),1.0);
+  return;
+ }
 
  vec3 base=toLinear(clamp(col,0.0,1.0));
 
@@ -1451,6 +1474,12 @@ let wu,su,du,emptyVAO;
 let shadowTexture,shadowFB,shadowSize;
 let shadowVP=ID;
 let shadowPass=false;
+let reflectionPass=false;
+let reflectionTexture,reflectionFB,reflectionDepth;
+let reflectionWidth=0,reflectionHeight=0;
+let reflectionVP=ID;
+let planarReflection=true;
+let waterMesh=null;
 
 function buildShadowBuffer(){
  if(shadowTexture)gl.deleteTexture(shadowTexture);
@@ -1513,6 +1542,35 @@ function buildShadowBuffer(){
  }
 }
 
+function buildReflectionBuffer(){
+ if(reflectionTexture)gl.deleteTexture(reflectionTexture);
+ if(reflectionDepth)gl.deleteRenderbuffer(reflectionDepth);
+ if(reflectionFB)gl.deleteFramebuffer(reflectionFB);
+ if(quality===0){planarReflection=false;return;}
+ reflectionWidth=[0,512,768][quality];
+ reflectionHeight=Math.max(256,Math.round(reflectionWidth*H/W));
+ reflectionTexture=gl.createTexture();
+ gl.bindTexture(gl.TEXTURE_2D,reflectionTexture);
+ gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA8,reflectionWidth,reflectionHeight,0,gl.RGBA,gl.UNSIGNED_BYTE,null);
+ gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MIN_FILTER,gl.LINEAR);
+ gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MAG_FILTER,gl.LINEAR);
+ gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_WRAP_S,gl.CLAMP_TO_EDGE);
+ gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_WRAP_T,gl.CLAMP_TO_EDGE);
+ reflectionDepth=gl.createRenderbuffer();
+ gl.bindRenderbuffer(gl.RENDERBUFFER,reflectionDepth);
+ gl.renderbufferStorage(gl.RENDERBUFFER,gl.DEPTH_COMPONENT16,reflectionWidth,reflectionHeight);
+ reflectionFB=gl.createFramebuffer();
+ gl.bindFramebuffer(gl.FRAMEBUFFER,reflectionFB);
+ gl.framebufferTexture2D(gl.FRAMEBUFFER,gl.COLOR_ATTACHMENT0,gl.TEXTURE_2D,reflectionTexture,0);
+ gl.framebufferRenderbuffer(gl.FRAMEBUFFER,gl.DEPTH_ATTACHMENT,gl.RENDERBUFFER,reflectionDepth);
+ let status=gl.checkFramebufferStatus(gl.FRAMEBUFFER);
+ gl.bindFramebuffer(gl.FRAMEBUFFER,null);
+ gl.bindTexture(gl.TEXTURE_2D,null);
+ gl.bindRenderbuffer(gl.RENDERBUFFER,null);
+ planarReflection=status===gl.FRAMEBUFFER_COMPLETE;
+ if(!planarReflection)console.warn("Planar reflection framebuffer unavailable:",status);
+}
+
 function setupRenderer(){
  if(!gl){
   throw new Error("WebGL 2 is unavailable in this browser.");
@@ -1523,7 +1581,7 @@ function setupRenderer(){
  shadowProgram=makeProgram(SHADOW_VS,SHADOW_FS);
 
  wu=uniforms(worldProgram,
-  "vp model clockTime eye sun radiance fogEnd exposure lightVP shadowMap shadowPixel useShadow quality"
+  "vp model clockTime eye sun radiance fogEnd exposure lightVP shadowMap shadowPixel useShadow quality reflectionMap reflectionVP useReflection"
  );
 
  su=uniforms(skyProgram,
@@ -1543,6 +1601,7 @@ function setupRenderer(){
 
  resize();
  buildShadowBuffer();
+ buildReflectionBuffer();
 }
 
 const colorCache=new Map();
@@ -1943,6 +2002,10 @@ function buildTerrain(){
  }
 
  mountainMesh=g.upload();
+ let water=new MeshBuilder();
+ water.quad([-1500,-24,-1500],[-1500,-24,1500],
+  [1500,-24,1500],[1500,-24,-1500],[0.035,.19,.22],10);
+ waterMesh=water.upload();
 }
 
 // ============================================================
@@ -4724,13 +4787,79 @@ function visibleChunk(c,eye,forward,right){
  return true;
 }
 
+function renderPlanarReflection(){
+ if(!planarReflection||!reflectionFB||!waterMesh)return;
+ const planeY=-24;
+ let eye=[camera.eye[0],2*planeY-camera.eye[1],camera.eye[2]];
+ let target=[camera.target[0],2*planeY-camera.target[1],camera.target[2]];
+ let forward=unit(sub(target,eye));
+ let right=unit(cross(forward,[0,-1,0]));
+ let up=unit(cross(right,forward));
+ reflectionVP=mm(perspective(camera.fov,reflectionWidth/reflectionHeight,.055,1650),
+  lookAt(eye,target,[0,-1,0]));
+ reflectionPass=true;
+ gl.bindFramebuffer(gl.FRAMEBUFFER,reflectionFB);
+ gl.viewport(0,0,reflectionWidth,reflectionHeight);
+ gl.clearColor(.66,.85,.94,1);
+ gl.clear(gl.COLOR_BUFFER_BIT|gl.DEPTH_BUFFER_BIT);
+ gl.disable(gl.DEPTH_TEST);
+ gl.useProgram(skyProgram);
+ gl.bindVertexArray(emptyVAO);
+ gl.uniform3fv(su.forwardDir,forward);
+ gl.uniform3fv(su.rightDir,right);
+ gl.uniform3fv(su.upDir,up);
+ gl.uniform3fv(su.sun,SUN[lighting]);
+ gl.uniform1f(su.aspect,reflectionWidth/reflectionHeight);
+ gl.uniform1f(su.fovScale,Math.tan(camera.fov*.5));
+ gl.uniform1f(su.clockTime,time);
+ gl.uniform1f(su.exposure,[1.04,1.0,1.13][lighting]);
+ gl.drawArrays(gl.TRIANGLES,0,3);
+ gl.enable(gl.DEPTH_TEST);
+ gl.useProgram(worldProgram);
+ gl.uniformMatrix4fv(wu.vp,false,reflectionVP);
+ gl.uniformMatrix4fv(wu.lightVP,false,shadowVP);
+ gl.uniformMatrix4fv(wu.reflectionVP,false,reflectionVP);
+ gl.uniform3fv(wu.eye,eye);
+ gl.uniform3fv(wu.sun,SUN[lighting]);
+ gl.uniform3fv(wu.radiance,SUN_COLOR[lighting]);
+ gl.uniform1f(wu.clockTime,time);
+ gl.uniform1f(wu.exposure,[1.04,1.0,1.13][lighting]);
+ gl.uniform1i(wu.quality,quality);
+ gl.uniform1i(wu.useShadow,shadows?1:0);
+ gl.uniform1i(wu.useReflection,0);
+ gl.uniform1f(wu.fogEnd,1250);
+ gl.activeTexture(gl.TEXTURE0);
+ gl.bindTexture(gl.TEXTURE_2D,shadowTexture);
+ gl.uniform1i(wu.shadowMap,0);
+ gl.activeTexture(gl.TEXTURE1);
+ gl.bindTexture(gl.TEXTURE_2D,reflectionTexture);
+ gl.uniform1i(wu.reflectionMap,1);
+ draw(mountainMesh);
+ gl.uniform1f(wu.fogEnd,drawDistance);
+ for(let c of chunks)if(visibleChunk(c,eye,forward,right))draw(c.mesh);
+ drawGate();
+ for(let car of traffic){
+  let dx=car.x-eye[0],dz=car.z-eye[2];
+  if(dx*dx+dz*dz>drawDistance*drawDistance)continue;
+  if(dx*forward[0]+dz*forward[2]<-6)continue;
+  renderVehicle(car,car.body);
+ }
+ if(rival&&!rival.finished&&session.mode==="race")renderVehicle(rival,rival.body);
+ renderVehicle(player,playerMesh,true);
+ gl.bindVertexArray(null);
+ gl.bindFramebuffer(gl.FRAMEBUFFER,null);
+ gl.activeTexture(gl.TEXTURE1);
+ gl.bindTexture(gl.TEXTURE_2D,null);
+ reflectionPass=false;
+}
+
 function render(){
  drawCalls=0;
  triangles=0;
 
  renderShadows();
-
- gl.viewport(0,0,canvas.width,canvas.height);
+  renderPlanarReflection();
+  gl.viewport(0,0,canvas.width,canvas.height);
 
  gl.clearColor(.66,.85,.94,1);
 
@@ -4788,6 +4917,8 @@ function render(){
  gl.uniform1f(wu.exposure,exposure);
  gl.uniform1i(wu.quality,quality);
  gl.uniform1i(wu.useShadow,shadows?1:0);
+  gl.uniform1i(wu.useReflection,planarReflection?1:0);
+  gl.uniformMatrix4fv(wu.reflectionVP,false,reflectionVP);
 
  gl.uniform2f(
   wu.shadowPixel,
@@ -4838,7 +4969,14 @@ function render(){
  }
 
  renderVehicle(player,playerMesh,true);
-
+ if(waterMesh){
+  gl.activeTexture(gl.TEXTURE1);
+  gl.bindTexture(gl.TEXTURE_2D,reflectionTexture);
+  gl.uniform1i(wu.reflectionMap,1);
+  draw(waterMesh);
+  gl.bindTexture(gl.TEXTURE_2D,null);
+  gl.activeTexture(gl.TEXTURE0);
+ }
  gl.bindVertexArray(null);
 }
 
