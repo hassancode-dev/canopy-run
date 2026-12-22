@@ -2026,6 +2026,10 @@ function nearby(x,z){
  return result;
 }
 
+function riverCenterX(z){
+ return -220+32*sin(z*.009)+10*sin(z*.021);
+}
+
 function height(x,z){
   // Broad valley undulation plus several long, overlapping mountain spines.
   let base=
@@ -2074,7 +2078,23 @@ function height(x,z){
    westernSpine+centralSpine+northernSpine+summitMass+
    ruggedness;
 
-  return base+mountainMass*roadFade;
+  let riverOffset=x-riverCenterX(z);
+  let riverChannel=-3.2*Math.exp(-(riverOffset*riverOffset)/24);
+  let fallT=clamp((z+72)/6,0,1);
+  fallT=fallT*fallT*(3-2*fallT);
+  let fallDrop=10*fallT*Math.exp(-(riverOffset*riverOffset)/90);
+  let riverBedFade=clamp(roadDistance/9,0,1);
+  return base+mountainMass*roadFade+(riverChannel-fallDrop)*riverBedFade;
+}
+
+function riverWaterY(x,z){
+ let offset=x-riverCenterX(z);
+ let channel=-3.2*Math.exp(-(offset*offset)/24);
+ let t=clamp((z+72)/6,0,1);
+ t=t*t*(3-2*t);
+ let drop=10*t*Math.exp(-(offset*offset)/90);
+ let roadBlend=clamp(roadInfo(x,z).distance/9,0,1);
+ return height(x,z)+.34+(channel-drop)*(1-roadBlend);
 }
 
 function bendX(z){
@@ -2105,21 +2125,18 @@ function horizontal(j,x){
   return {x,z:j*D+bendZ(x)};
 }
 
+function mountainRoadX(z){
+ return 260+85*sin(z*.005)+24*sin(z*.015);
+}
+
 function roadInfo(x,z){
-  let i=clamp(Math.round((x-bendX(z))/D),-3,3);
-  let j=clamp(Math.round((z-bendZ(x))/D),-3,3);
-
-  let dx=x-i*D-bendX(z);
-  let dz=z-j*D-bendZ(x);
-
-  let a=Math.abs(z)<=LIMIT+6?Math.abs(dx):1e5;
-  let b=Math.abs(x)<=LIMIT+6?Math.abs(dz):1e5;
-
-  return {
-   distance:Math.min(a,b),
-   vertical:a<b,
-   i,j,dx,dz
-  };
+ let i=clamp(Math.round((x-bendX(z))/D),-3,3);
+ let j=clamp(Math.round((z-bendZ(x))/D),-3,3);
+ let dx=x-i*D-bendX(z),dz=z-j*D-bendZ(x);
+ let a=Math.abs(z)<=LIMIT+6?Math.abs(dx):1e5;
+ let b=Math.abs(x)<=LIMIT+6?Math.abs(dz):1e5;
+ let mountain=Math.abs(z)<=LIMIT-8?Math.abs(x-mountainRoadX(z))*.985:1e5;
+ return {distance:Math.min(a,b,mountain),vertical:a<b&&a<mountain,i,j,dx,dz};
 }
 
 function ground(x,z){
@@ -2128,8 +2145,18 @@ function ground(x,z){
  return height(x,z)+(d<5.5?.18:d<7?.21:.025);
 }
 
+const villageCenters=[
+ {x:-D,z:-D,name:"Pine Hollow"},
+ {x:0,z:0,name:"Porto Verde"},
+ {x:D,z:D,name:"Riverstone"}
+];
+
 function village(x,z){
- return Math.abs(x)<211&&Math.abs(z)<226;
+ for(let c of villageCenters){
+  let dx=x-c.x,dz=z-c.z;
+  if(dx*dx+dz*dz<88*88)return true;
+ }
+ return false;
 }
 
 function point(x,z,y=0){
@@ -2152,8 +2179,8 @@ function buildTerrain(){
     range(-.018,.018);
 
    let color=village(x,z)?
-    pick([0x78805a,0x887c58,0x68794f]):
-    pick([0x536c43,0x68764a,0x77724c,0x52634a,0x7b8052,0x5d7650]);
+    pick([0x827b5d,0x938268,0x6f7956,0x81715a]):
+    pick([0x536344,0x6b7047,0x786f4b,0x4e5d45,0x8b805c,0x59634b,0x6d5f43]);
 
    g.quad(
     point(x,z),
@@ -2214,6 +2241,30 @@ function buildTerrain(){
   }
  }
 
+ // A carved river winds through the western highlands.
+ for(let z=-430;z<430;z+=4){
+  let za=z,zb=z+4;
+  let xa=riverCenterX(za);
+  let xb=riverCenterX(zb);
+  let dx=xb-xa,dz=4,len=Math.hypot(dx,dz)||1;
+  let nx=dz/len,nz=-dx/len,width=3.55;
+  let g=group((xa+xb)*.5,(za+zb)*.5);
+  let aL=[xa-nx*width,riverWaterY(xa-nx*width,za),za-nz*width];
+  let aR=[xa+nx*width,riverWaterY(xa+nx*width,za),za+nz*width];
+  let bL=[xb-nx*width,riverWaterY(xb-nx*width,zb),zb-nz*width];
+  let bR=[xb+nx*width,riverWaterY(xb+nx*width,zb),zb+nz*width];
+  g.quad(aL,bL,bR,aR,[0.035,.19,.22],10);
+ }
+ // Vertical sheet over the carved drop forms the waterfall.
+ {
+  let z=-69,x=riverCenterX(z);
+  let top=riverWaterY(x,-73)+.14,bottom=riverWaterY(x,-63)+.14,g=group(x,z);
+  g.quad([x-3.45,top,z],[x+3.45,top,z],
+   [x+3.45,bottom,z],[x-3.45,bottom,z],[0.055,.34,.39],10);
+  g.quad([x-4.2,bottom+.12,z+1.1],[x+4.2,bottom+.12,z+1.1],
+   [x+4.2,bottom+.12,z-1.1],[x-4.2,bottom+.12,z-1.1],0xa6d8d7,3);
+ }
+
  mountainMesh=g.upload();
  let water=new MeshBuilder();
  water.quad([-1500,-24,-1500],[-1500,-24,1500],
@@ -2267,98 +2318,83 @@ function roadsidePost(x,z){
 }
 
 function buildRoads(){
+ // Rural lanes stay narrow; sidewalks and markings appear only in villages.
  for(let axis=0;axis<2;axis++){
   let vert=axis===0;
-
   for(let i=-3;i<=3;i++){
    for(let t=-LIMIT;t<LIMIT;t+=2){
     let a=vert?vertical(i,t):horizontal(i,t);
     let b=vert?vertical(i,t+2):horizontal(i,t+2);
-
-    let g=group(a.x,a.z);
-
-    let junction=Math.abs(t-Math.round(t/D)*D);
-    let lift=vert?.11:.125;
-
-    strip(g,a,b,-6.35,6.35,0xa28e70,.075,vert);
-
+    let inVillage=village((a.x+b.x)*.5,(a.z+b.z)*.5);
+    let g=group(a.x,a.z),junction=Math.abs(t-Math.round(t/D)*D);
+    let half=inVillage?5.35:3.75,shoulder=inVillage?6.35:4.55;
+    strip(g,a,b,-shoulder,shoulder,inVillage?0xa28e70:0x877b65,.075,vert);
     for(let k=-2;k<2;k++){
-     strip(
-      g,a,b,k*ROAD/2,(k+1)*ROAD/2,
-      0x45494a,lift,vert,4
-     );
+     let lo=mix(-half,half,(k+2)/4),hi=mix(-half,half,(k+3)/4);
+     strip(g,a,b,lo,hi,0x45494a,vert?.11:.125,vert,4);
     }
-
-    if(junction>7){
+    if(inVillage&&junction>7){
      for(let side of [-1,1]){
-      strip(
-       g,a,b,side*4.97,side*5.11,
-       0xe2ded0,.171,vert,9
-      );
-
-      if(village(a.x,a.z)){
-       strip(
-        g,a,b,side*5.35,side*6.96,
-        0xb4afa1,.20,vert
-       );
-
-       strip(
-        g,a,b,side*5.35,side*5.51,
-        0xe0ddce,.219,vert
-       );
-      }else if((t+LIMIT)%16===0){
-       let x=a.x+(vert?side*6.35:0);
-       let z=a.z+(vert?0:side*6.35);
-
-       roadsidePost(x,z);
-      }
+      strip(g,a,b,side*4.97,side*5.11,0xe2ded0,.171,vert,9);
+      strip(g,a,b,side*5.35,side*6.96,0xb4afa1,.20,vert);
+      strip(g,a,b,side*5.35,side*5.51,0xe0ddce,.219,vert);
      }
-
-     if(Math.floor((t+LIMIT)/2)%4<2){
-      strip(
-       g,a,b,-.074,.074,
-       0xf2ce69,.178,vert,9
-      );
+     if(Math.floor((t+LIMIT)/2)%4<2)strip(g,a,b,-.074,.074,0xf2ce69,.178,vert,9);
+     if(junction>8&&junction<13){
+      for(let k=-4;k<4;k+=1.13)strip(g,a,b,k,k+.55,0xe5e1d7,.20,vert,9);
      }
-
-     if(
-      junction>8&&junction<13&&
-      village(a.x,a.z)
-     ){
-      for(let k=-4;k<4;k+=1.13){
-       strip(
-        g,a,b,k,k+.55,
-        0xe5e1d7,.20,vert,9
-       );
-      }
+    }else if(!inVillage&&(t+LIMIT)%28===0){
+     for(let side of [-1,1]){
+      let px=a.x+(vert?side*4.8:0),pz=a.z+(vert?0:side*4.8);
+      roadsidePost(px,pz);
      }
     }
    }
   }
  }
 
- for(let i=-3;i<=3;i++){
-  for(let j=-3;j<=3;j++){
-   let x=i*D,z=j*D;
-   let g=group(x,z);
+ // Dedicated winding mountain-side road.
+ for(let z=-420;z<420;z+=4){
+  let a={x:mountainRoadX(z),z},b={x:mountainRoadX(z+4),z:z+4};
+  let dx=b.x-a.x,dz=4,len=Math.hypot(dx,dz)||1;
+  let nx=dz/len,nz=-dx/len,g=group((a.x+b.x)*.5,z+2);
+  g.quad(point(a.x-nx*7.1,a.z-nz*7.1,.09),
+   point(b.x-nx*7.1,b.z-nz*7.1,.09),
+   point(b.x+nx*7.1,b.z+nz*7.1,.09),
+   point(a.x+nx*7.1,a.z+nz*7.1,.09),0x8b806b,0);
+  g.quad(point(a.x-nx*4.35,a.z-nz*4.35,.16),
+   point(b.x-nx*4.35,b.z-nz*4.35,.16),
+   point(b.x+nx*4.35,b.z+nz*4.35,.16),
+   point(a.x+nx*4.35,a.z+nz*4.35,.16),0x414849,4);
+ }
 
-   for(let u=-6;u<6;u+=2){
-    for(let v=-6;v<6;v+=2){
-     g.quad(
-      point(x+u,z+v,.15),
-      point(x+u,z+v+2,.15),
-      point(x+u+2,z+v+2,.15),
-      point(x+u+2,z+v,.15),
-      0x45494a,4
-     );
-    }
-   }
-
-   if(village(x,z)){
-    lamp(x-7.55,z-7.6);
-    lamp(x+7.55,z+7.6);
+ // Stone parapets mark river crossings while the channel remains below the road.
+ for(let j=-3;j<=3;j++){
+  let z=j*D,x=riverCenterX(z),roadZ=z+bendZ(x),y=height(x,roadZ)+.62;
+  let g=group(x,roadZ);
+  for(let side of [-1,1]){
+   let edgeZ=roadZ+side*4.35;
+   g.beam([x-10,y,edgeZ],[x+10,y,edgeZ],.13,0x756d60,6);
+   for(let k=-2;k<=2;k++){
+    let px=x+k*4;
+    g.box(px,y-.32,edgeZ,.24,.68,.24,0x847968);
    }
   }
+ }
+
+ // Two informal dirt tracks branch into the jungle for off-road exploration.
+ for(let trail=0;trail<2;trail++){
+  for(let z=-360;z<350;z+=5){
+   let x1=(trail===0?-92:92)+43*sin(z*.011+trail*1.7)+18*sin(z*.023+trail);
+   let x2=(trail===0?-92:92)+43*sin((z+5)*.011+trail*1.7)+18*sin((z+5)*.023+trail);
+   let g=group((x1+x2)*.5,z+2.5),half=trail===0?1.65:1.85;
+   g.quad(point(x1-half,z,.10),point(x2-half,z+5,.10),
+    point(x2+half,z+5,.10),point(x1+half,z,.10),0x887453,0);
+  }
+ }
+ for(let i=-3;i<=3;i++)for(let j=-3;j<=3;j++){
+  let x=i*D,z=j*D;
+  if(village(x,z)){lamp(x-7.55,z-7.6);lamp(x+7.55,z+7.6);}
  }
 }
 
@@ -2366,7 +2402,7 @@ function buildRoads(){
 // TROPICAL VILLAGE
 // ============================================================
 
-function house(x,z,w,d,stories){
+function house(x,z,w,d,stories,roadSide=1){
  let g=group(x,z);
  let y=height(x,z)+.33;
  let h=stories*3.15;
@@ -2521,10 +2557,35 @@ function house(x,z,w,d,stories){
   );
  }
 
+ // Footpath from the front door to the lane.
+ let doorZ=z-roadSide*(d*.5+.12),pathZ=z-roadSide*(d*.5+8.0);
+ g.quad(point(x-1.15,pathZ,.19),point(x-1.15,doorZ,.19),
+  point(x+1.15,doorZ,.19),point(x+1.15,pathZ,.19),0xb5a88e,0);
+
+ // Attached open-front garage, built from existing house primitives.
+ let gx=x+w*.5+3.15,gz=z-roadSide*(d*.5+3.7),gy=height(gx,gz)+.18;
+ g.box(gx,gy+.13,gz,4.9,.26,6.5,0x827c6e);
+ g.box(gx,gy+2.91,gz,5.15,.24,6.75,roof);
+ for(let side of [-1,1]){
+  g.box(gx+side*2.38,gy+1.43,gz,.18,2.62,6.35,wall);
+  g.box(gx+side*2.25,gy+1.4,gz-roadSide*3.02,.28,2.7,.28,0x8b765d);
+ }
+ g.box(gx,gy+1.42,gz+roadSide*3.08,4.7,2.65,.18,wall);
+ g.box(gx,gy+2.18,gz-roadSide*3.05,4.05,.16,.13,0x6e7773);
+ g.box(gx,gy+2.32,gz-roadSide*3.05,4.08,.12,.13,0x40494a);
+ let driveStart=z-roadSide*(d*.5+9.0),driveEnd=gz-roadSide*3.28;
+ g.quad(point(gx-1.48,driveStart,.18),point(gx-1.48,driveEnd,.18),
+  point(gx+1.48,driveEnd,.18),point(gx+1.48,driveStart,.18),0x9a907c,0);
  register({x,z,w:w/2+.2,d:d/2+.2,box:true});
+ register({x:gx,z:gz,w:2.55,d:3.45,box:true});
+ parkedSlots.push({x:gx,y:gy+.24,z:gz,yaw:roadSide===1?0:PI});
 }
 
 function market(x,z){
+ if(roadInfo(x,z).distance<14)return;
+ for(let o of nearby(x,z)){
+  if(o.box&&Math.abs(o.x-x)<o.w+3.2&&Math.abs(o.z-z)<o.d+3.2)return;
+ }
  let y=height(x,z);
  let g=group(x,z);
 
@@ -2556,89 +2617,38 @@ function market(x,z){
 }
 
 function buildVillage(){
- for(let i=-1;i<=1;i++){
-  for(let j=-1;j<=1;j++){
+ for(let c of villageCenters){
+  let x=c.x,z=c.z;
+  for(let offset of [-54,-27,27,54]){
+   let hx=x+offset,roadZ=z+bendZ(hx);
    for(let side of [-1,1]){
-    for(let k of [-50,-25,25,50]){
-     let z=j*D+k;
-     let x=i*D+bendX(z)+side*17.7;
-
-     if(roadInfo(x,z).distance<12)continue;
-
-     if(random()<.8){
-      house(
-       x,z,range(7.8,11.3),
-       range(7.3,10.5),
-       random()>.55?2:1
-      );
-     }
+    let hz=roadZ+side*18;
+    if(roadInfo(hx,hz).distance<13)continue;
+    let blocked=false;
+    for(let o of nearby(hx,hz)){
+     if(o.box&&Math.abs(o.x-hx)<o.w+5&&Math.abs(o.z-hz)<o.d+5){blocked=true;break;}
     }
+    if(!blocked)house(hx,hz,range(8.6,9.6),range(7.8,9.0),random()>.72?2:1,side);
    }
   }
+  for(let j=0;j<3;j++)market(x-52+j*5.8,z+52);
+  lamp(x-7.55,z-7.6);lamp(x+7.55,z+7.6);
  }
 
- for(let i=-1;i<=1;i++){
-  for(let j=-1;j<=1;j++){
-   for(let side of [-1,1]){
-    for(let k of [-43,43]){
-     let x=i*D+k;
-     let z=j*D+bendZ(x)+side*17.4;
-
-     if(roadInfo(x,z).distance<12)continue;
-
-     let block=false;
-
-     for(let o of nearby(x,z)){
-      if(o.box&&Math.abs(o.x-x)<13&&Math.abs(o.z-z)<13){
-       block=true;
-       break;
-      }
-     }
-
-     if(!block)house(x,z,9.4,8.4,random()>.6?2:1);
-    }
-   }
-  }
- }
-
- for(let j=-3;j<=3;j++){
-  market(28+j*5,34);
- }
-
- // Central village clock tower
- let x=-35,z=-35;
- let y=height(x,z);
- let g=group(x,z);
-
+ // Existing Porto Verde clock tower stays in the central village.
+ let x=-35,z=-35,y=height(x,z),g=group(x,z);
  g.box(x,y+6,z,5.2,12,5.2,0xe9d4a8);
  g.box(x,y+12,z,6.5,.6,6.5,0xc8ae79);
-
- for(let i of [-1,1]){
-  for(let j of [-1,1]){
-   g.box(x+i*2.38,y+13.8,z+j*2.38,.43,3.55,.43,0xe7ce90);
-  }
- }
-
+ for(let i of [-1,1])for(let j of [-1,1])
+  g.box(x+i*2.38,y+13.8,z+j*2.38,.43,3.55,.43,0xe7ce90);
  g.cylinder(x,y+15.6,z,4.3,.15,5.8,0xa34b35,4);
  g.cylinder(x,y+21.4,z,.2,.1,1.9,0xd6b96d,6,8);
-
  for(let side of [-1,1]){
   g.box(x,y+9,z+side*2.63,2.65,2.65,.13,0xeee7cd);
   g.box(x,y+9.49,z+side*2.72,.11,1.02,.11,0x333a38);
   g.box(x+.38,y+9,z+side*2.72,.82,.11,.11,0x333a38);
  }
-
  register({x,z,w:2.7,d:2.7,box:true});
-
- for(let i=-1;i<=1;i++){
-  for(let z=-209;z<209;z+=29){
-   let x=i*D+bendX(z)+7.7;
-
-   if(Math.abs(z-Math.round(z/D)*D)>12){
-    lamp(x,z);
-   }
-  }
- }
 }
 
 // ============================================================
@@ -2890,18 +2900,21 @@ function flowerPatch(x,z,size){
 // Material 5 reuses the existing wind motion, foliage lighting and alpha cutout.
 function grassTuft(x,z,size){
  let g=group(x,z),y=height(x,z);
- let palette=[0x71834a,0x8a8b50,0x536d43,0x9a9259,0x62794a];
- for(let blade=0;blade<5;blade++){
-  let a=blade/5*TAU+range(-.35,.35);
-  let lean=range(.28,.72)*size;
-  let h=range(.48,1.05)*size;
-  let width=range(.07,.13)*size;
+ let palette=[0x71834a,0x8a8b50,0x536d43,0x9a9259,0x62794a,0x6e7540,0x9b925b];
+ for(let blade=0;blade<6;blade++){
+  let a=blade/6*TAU+range(-.42,.42);
+  let lean=range(.24,.78)*size,h=range(.62,1.28)*size;
+  let width=range(.075,.145)*size;
   let base=[x+cos(a)*size*.12,y,z+sin(a)*size*.12];
+  let mid=[x+cos(a)*lean*.57,y+h*.58,z+sin(a)*lean*.57];
   let tip=[x+cos(a)*lean,y+h,z+sin(a)*lean];
   let side=[-sin(a)*width,0,cos(a)*width];
-  let left=add(base,side),right=add(base,mul(side,-1));
+  let baseL=add(base,side),baseR=add(base,mul(side,-1));
+  let midL=add(mid,mul(side,.62)),midR=add(mid,mul(side,-.62));
+  let tipL=add(tip,mul(side,.08)),tipR=add(tip,mul(side,-.08));
   let color=tint(pick(palette),range(.88,1.13));
-  g.tri(left,right,tip,color,5);
+  g.quad(baseL,baseR,midR,midL,color,5);
+  g.quad(midL,midR,tipR,tipL,tint(color,1.08),5);
  }
 }
 
@@ -2962,11 +2975,12 @@ function buildJungle(){
   }
  }
 
- for(let i=0;i<950;i++){
+ for(let i=0;i<1800;i++){
   let x=range(-486,486),z=range(-486,486);
   if(roadInfo(x,z).distance<7.8)continue;
   if(village(x,z)&&random()<.72)continue;
-  grassTuft(x,z,range(.55,1.22));
+  if(random()<.16)continue;
+  grassTuft(x,z,range(.72,1.38));
  }
 
  for(let i=0;i<5300;i++){
@@ -3449,6 +3463,12 @@ function buildCars(){
   makeCar("#d7a946",0,true),
   makeCar("#ac5040",1,true)
  ];
+ parkedCars=parkedSlots.filter((slot,index)=>index%2===0).map((slot,index)=>{
+  let car={x:slot.x,y:slot.y,z:slot.z,yaw:slot.yaw,pitch:0,roll:0,wheel:0,brake:false,
+   body:trafficMeshes[index%trafficMeshes.length]};
+  register({x:car.x,z:car.z,radius:2.7,box:true,w:2.7,d:2.7});
+  return car;
+ });
 
  rivalMesh=makeCar("#298dff",1);
 
@@ -3659,6 +3679,7 @@ const racePath=path(raceNodes,-1.95);
 const mapPath=path(raceNodes,0);
 
 let traffic=[],rival=null;
+let parkedCars=[],parkedSlots=[];
 
 function aiCar(route,s,body,cruise,id,racing=false){
  let p=pathAt(route,s);
@@ -4986,11 +5007,13 @@ function renderShadows(){
  renderVehicle(player,playerMesh,true);
 
  for(let car of traffic){
-  let dx=car.x-player.x;
-  let dz=car.z-player.z;
-
+  let dx=car.x-player.x,dz=car.z-player.z;
   if(dx*dx+dz*dz>radius*radius*2.8)continue;
-
+  renderVehicle(car,car.body);
+ }
+ for(let car of parkedCars){
+  let dx=car.x-player.x,dz=car.z-player.z;
+  if(dx*dx+dz*dz>radius*radius*2.8)continue;
   renderVehicle(car,car.body);
  }
 
@@ -5091,6 +5114,10 @@ function renderPlanarReflection(){
   renderVehicle(car,car.body);
  }
  if(rival&&!rival.finished&&session.mode==="race")renderVehicle(rival,rival.body);
+ for(let car of parkedCars){
+  let dx=car.x-eye[0],dz=car.z-eye[2];
+  if(dx*dx+dz*dz<drawDistance*drawDistance)renderVehicle(car,car.body);
+ }
  renderVehicle(player,playerMesh,true);
  gl.bindVertexArray(null);
  gl.bindFramebuffer(gl.FRAMEBUFFER,null);
@@ -5213,6 +5240,12 @@ function render(){
   session.mode==="race"
  ){
   renderVehicle(rival,rival.body);
+ }
+
+ for(let car of parkedCars){
+  let dx=car.x-eye[0],dz=car.z-eye[2];
+  if(dx*dx+dz*dz>drawDistance*drawDistance)continue;
+  renderVehicle(car,car.body);
  }
 
  renderVehicle(player,playerMesh,true);
